@@ -680,7 +680,24 @@ function extractVoiceId(raw) {
     if (/^[0-9a-fA-F]{32}$/.test(s)) return s.toLowerCase();
     return '';
 }
-function quickSaveVoiceId() {
+async function fetchVoiceInfo(id) {
+    // 依次尝试：本地 fish2api 的 /api/voices/{id}、当前 Base URL 的 /api/voices/{id}、官方 /model/{id}
+    const base = (settings.baseUrl || 'https://api.fish.audio').trim().replace(/\/+$/, '').replace(/\/v1$/, '');
+    const urls = [];
+    for (const b of ['http://127.0.0.1:8765', base]) if (b && !urls.some(u => u.startsWith(b + '/'))) urls.push(b + '/api/voices/' + id, b + '/model/' + id);
+    for (const url of urls) {
+        try {
+            const r = await fetch(url);
+            if (!r.ok) continue;
+            const data = await r.json();
+            const title = String(data?.title || data?.name || data?.data?.title || '').trim();
+            const desc = String(data?.description || data?.data?.description || '').trim();
+            if (title) return { title, desc };
+        } catch (e) { /* 尝试下一个来源 */ }
+    }
+    return null;
+}
+async function quickSaveVoiceId() {
     const input = $('voice-id-quick');
     const id = extractVoiceId(input.value);
     if (!id) { log('ERROR', '音色 ID 需要是 32 位十六进制，或 fish.audio 的分享链接'); return; }
@@ -691,13 +708,20 @@ function quickSaveVoiceId() {
         input.value = '';
         return;
     }
-    const name = '音色 ' + id.slice(0, 8);
-    const entry = normalizeLibraryEntry({ id, name, category: 'zh', sub: '', desc: '' });
+    input.disabled = true;
+    $('voice-id-save').disabled = true;
+    $('voice-id-quick').placeholder = '正在查询音色名称…';
+    let info = null;
+    try { info = await fetchVoiceInfo(id); } catch (e) { /* 忽略，走兜底名 */ }
+    const name = (info && info.title) ? info.title : ('音色 ' + id.slice(0, 8));
+    const entry = normalizeLibraryEntry({ id, name, category: 'zh', sub: '', desc: (info && info.desc) ? info.desc.slice(0, 200) : '' });
     settings.voiceLibrary = sortVoiceLibrary([...(settings.voiceLibrary || []), entry]);
     save(); renderLibrary();
     $('default').value = id; settings.defaultVoice = id; save(); voiceWarned.clear(); refreshVoicePickers();
+    input.disabled = false;
+    $('voice-id-save').disabled = false;
     input.value = '';
-    log('INFO', `已保存音色 ID 并设为默认：${name}（可在音色库里改名/描述/分类）`);
+    log('INFO', `已保存音色 ID 并设为默认：${name}${info ? '' : '（未查到名称，已用 ID 前 8 位代替）'}`);
     $('voice-id-quick').placeholder = '已保存并设为默认，可继续粘贴下一个音色 ID';
 }
 click('voice-id-save', () => quickSaveVoiceId());
