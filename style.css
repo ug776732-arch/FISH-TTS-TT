@@ -141,3 +141,16 @@
   .fa-dock{left:8px; right:8px; width:auto; bottom:76px; max-height:calc(100vh - 100px)}
   #fish-dialogue-fab{left:12px; bottom:12px}
 }
+
+/* Non-blocking toast + FAB error indicator */
+.fa-toast{
+  position:fixed; left:50%; bottom:24px; transform:translate(-50%, 16px);
+  z-index:2147483010; max-width:min(78vw, 560px);
+  padding:9px 16px; border-radius:10px; font-size:12.5px; line-height:1.5;
+  background:rgba(24,26,30,.94); color:#e8eaed; border:1px solid rgba(255,255,255,.16);
+  box-shadow:0 10px 30px rgba(0,0,0,.45); opacity:0; pointer-events:none;
+  transition:opacity .22s ease, transform .22s ease; white-space:pre-wrap; overflow-wrap:anywhere;
+}
+.fa-toast.show{opacity:1; transform:translate(-50%, 0)}
+.fa-toast[data-kind="error"]{border-color:rgba(239,68,68,.55); background:rgba(40,20,20,.95); color:#fecaca}
+#fish-dialogue-fab.has-error{box-shadow:0 0 0 3px rgba(239,68,68,.7), 0 8px 26px rgba(0,0,0,.32)}

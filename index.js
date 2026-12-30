@@ -251,32 +251,31 @@ function log(level, text) {
     if (level === 'ERROR') showError(safe);
 }
 let lastError = '', lastErrorAt = 0;
+let faToastEl = null, faToastTimer = 0;
+function showToast(message, kind = 'info') {
+    if (!faToastEl) {
+        faToastEl = document.createElement('div');
+        faToastEl.className = 'fa-toast';
+        document.body.append(faToastEl);
+    }
+    faToastEl.textContent = String(message || '');
+    faToastEl.dataset.kind = kind;
+    faToastEl.classList.add('show');
+    clearTimeout(faToastTimer);
+    faToastTimer = setTimeout(() => faToastEl.classList.remove('show'), kind === 'error' ? 6000 : 3500);
+}
 function showError(message) {
-    if (message === lastError && Date.now()-lastErrorAt < 4000) return;
-    lastError=message; lastErrorAt=Date.now();
-    const dialog=document.createElement('dialog'); dialog.className='fa-error-dialog';
-    const title=document.createElement('h3'); title.textContent='Fish 对话音声：出错了';
-    const body=document.createElement('p'); body.textContent=message;
-    const close=document.createElement('button'); close.className='menu_button'; close.textContent='关闭'; close.onclick=()=>dialog.close();
-    dialog.append(title,body,close); document.body.append(dialog);
-    dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
+    if (message === lastError && Date.now() - lastErrorAt < 4000) return;
+    lastError = message; lastErrorAt = Date.now();
+    showToast('Fish 对话音声：' + message, 'error');
+    if (typeof fishDock !== 'undefined' && fishDock && !fishDock.classList.contains('open')) fishFab.classList.add('has-error');
+    setTimeout(() => fishFab && fishFab.classList.remove('has-error'), 8000);
 }
 function askConfirm(message) {
-    return new Promise(resolve => {
-        const dialog=document.createElement('dialog'); dialog.className='fa-error-dialog';
-        const body=document.createElement('p'); body.textContent=message;
-        const row=document.createElement('div'); row.style.display='flex'; row.style.gap='8px'; row.style.marginTop='12px';
-        const ok=document.createElement('button'); ok.className='menu_button'; ok.textContent='继续';
-        const cancel=document.createElement('button'); cancel.className='menu_button'; cancel.textContent='取消';
-        let confirmed=false;
-        ok.onclick=()=>{confirmed=true;dialog.close();};
-        cancel.onclick=()=>dialog.close();
-        row.append(ok,cancel); dialog.append(body,row); document.body.append(dialog);
-        dialog.addEventListener('close',()=>{dialog.remove();resolve(confirmed);},{once:true});
-        dialog.showModal();
-    });
-}
-function click(id, fn) {
+    // 非阻塞：不再弹模态对话框，改为轻提示并默认继续。
+    showToast(message, 'info');
+    return Promise.resolve(true);
+}function click(id, fn) {
     $(id).addEventListener('click', async () => {
         $(id).disabled = true;
         try { await fn(); } catch (e) { log('ERROR', e.message); }
