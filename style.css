@@ -154,3 +154,4 @@
 .fa-toast.show{opacity:1; transform:translate(-50%, 0)}
 .fa-toast[data-kind="error"]{border-color:rgba(239,68,68,.55); background:rgba(40,20,20,.95); color:#fecaca}
 #fish-dialogue-fab.has-error{box-shadow:0 0 0 3px rgba(239,68,68,.7), 0 8px 26px rgba(0,0,0,.32)}
+#fa-ai-result{min-height:0; margin-top:2px; line-height:1.45; word-break:break-word}

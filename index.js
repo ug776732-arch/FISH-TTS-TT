@@ -1,4 +1,4 @@
-﻿import { BrowserAudioStore, synthesizeBrowser } from './browser-audio.mjs';
+import { BrowserAudioStore, synthesizeBrowser } from './browser-audio.mjs';
 import { DEFAULTS, extract, resolveVoice, normalizeSpeakerName, parseSpeakerAndForm, findVoiceKey, pickAutoVoice, selectLanguage, upgradeWorldbook, blocks, dialogueRecords, segmentFromBlock, isBlocked, buildCharacterFormWorldbookEntry } from './core.mjs';
 import { SpeechQueue } from './player.mjs';
 import { SynthesisQueue } from './synthesis.mjs';
@@ -50,7 +50,7 @@ fishDock.innerHTML = `
     <div><b>Fish 对话音声</b><small id="fa-status">就绪</small></div>
   </div>
   <div class="fa-dock-actions">
-    <span class="fa-dock-version">v1.8.0</span>
+    <span class="fa-dock-version">v1.9.0</span>
     <button class="fa-icon-btn" id="fa-dock-close" type="button" title="收起" aria-label="收起面板">✕</button>
   </div>
 </div>
@@ -150,6 +150,12 @@ fishDock.innerHTML = `
     <label class="checkbox_label"><input id="fa-auto-voice" type="checkbox"> 自动为未绑定角色匹配音色</label>
     <label class="checkbox_label"><input id="fa-block-enabled" type="checkbox"> 启用角色屏蔽</label>
     <label>屏蔽角色（每行一个）<textarea id="fa-block-names" class="text_pole" rows="2"></textarea></label>
+    <div class="fa-row fa-row-tight">
+      <button id="fa-ai-assign" type="button" class="primary">AI 为角色分配音色</button>
+      <button id="fa-ai-label" type="button">AI 补全音色标签</button>
+    </div>
+    <small class="fa-muted">AI 分配会读取角色卡（年龄/性格/人设）、角色绑定的世界书和当前聊天角色，再对照音色库的名称与描述匹配；需要酒馆当前 LLM 可用。</small>
+    <div id="fa-ai-result" class="fa-muted"></div>
     <div id="fa-voices"></div>
     <div class="fa-row fa-row-tight">
       <button id="fa-add" type="button">＋ 添加角色</button>
@@ -1120,6 +1126,239 @@ function renderVoices() {
     for (const [name, voiceData] of Object.entries(settings.voices || {})) addVoice(name, voiceData);
 }
 renderVoices();
+
+// =====================================================================
+// LLM 自动分配音色：读取角色卡/世界书（年龄、性格、人设）与音色库分类，
+// 由酒馆当前 LLM 给出匹配结果；AI 还可为音色库补全分类标签。
+// =====================================================================
+function faEscapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+function faClip(text, max) {
+    const s = String(text || '').replace(/\r/g, '').trim();
+    return s.length > max ? s.slice(0, max) + '…' : s;
+}
+function faExtractJson(text) {
+    const raw = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+    const start = raw.search(/[\[{]/);
+    if (start < 0) throw new Error('LLM 没有返回 JSON：' + faClip(raw, 120));
+    let depth = 0, inStr = false, esc = false, end = -1;
+    for (let i = start; i < raw.length; i++) {
+        const ch = raw[i];
+        if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+        if (ch === '"') inStr = true;
+        else if (ch === '{' || ch === '[') depth++;
+        else if (ch === '}' || ch === ']') { depth--; if (depth === 0) { end = i + 1; break; } }
+    }
+    const body = end > 0 ? raw.slice(start, end) : raw.slice(start);
+    return JSON.parse(body);
+}
+async function faCallLLM(systemPrompt, userPrompt, responseLength = 1600) {
+    const c = ctx();
+    if (typeof c.generateRaw !== 'function') throw new Error('当前酒馆版本不支持 generateRaw，无法调用 LLM');
+    const result = await c.generateRaw({
+        systemPrompt: systemPrompt + '\n只输出 JSON，不要任何解释、不要 Markdown 代码块。',
+        prompt: userPrompt,
+        responseLength,
+        quietToLoud: true,
+    });
+    if (!String(result || '').trim()) throw new Error('LLM 返回为空');
+    return result;
+}
+async function faCollectWorldEntries() {
+    const out = [];
+    const addEntries = (entries, bookLabel) => {
+        if (!entries) return;
+        const list = Array.isArray(entries) ? entries : Object.values(entries);
+        for (const e of list) {
+            if (!e) continue;
+            const content = String(e.content || '').trim();
+            if (!content) continue;
+            const keys = [...(Array.isArray(e.key) ? e.key : String(e.key || '').split(',')), ...(Array.isArray(e.keysecondary) ? e.keysecondary : String(e.keysecondary || '').split(','))].map(x => String(x).trim()).filter(Boolean);
+            out.push({ book: bookLabel || '', comment: String(e.comment || '').trim(), keys, content });
+        }
+    };
+    const c = ctx();
+    const seenBooks = new Set();
+    const worldNames = [];
+    const char = (c.characters || [])[c.characterId] || (c.characters || []).find(x => x && x.name === c.name2);
+    if (char) {
+        addEntries(char.data?.character_book?.entries, '角色卡内置');
+        const w = char.data?.extensions?.world;
+        if (w) worldNames.push(w);
+    }
+    try {
+        const globals = c.worldInfoSettings?.world_info?.globalSelect || c.worldInfoSettings?.globalSelect;
+        if (Array.isArray(globals)) worldNames.push(...globals);
+    } catch (e) {}
+    for (const name of [...new Set([settings.book, ...worldNames])]) {
+        if (!name || seenBooks.has(name)) continue;
+        seenBooks.add(name);
+        try {
+            const data = typeof c.loadWorldInfo === 'function' ? await c.loadWorldInfo(name) : null;
+            if (data) addEntries(data.entries, name);
+        } catch (e) { /* 忽略单个世界书读取失败 */ }
+    }
+    return out;
+}
+function faCharacterProfile(speaker, worldEntries) {
+    const { baseSpeaker, form } = parseSpeakerAndForm(speaker);
+    const name = baseSpeaker || String(speaker || '').trim();
+    const c = ctx();
+    const character = (c.characters || []).find(x => x && normalizeSpeakerName(x.name) === normalizeSpeakerName(name));
+    const parts = [];
+    if (character) {
+        for (const key of ['description', 'personality', 'scenario', 'creator_notes', 'system_prompt', 'post_history_instructions']) {
+            const v = character[key];
+            if (typeof v === 'string' && v.trim()) parts.push(v.trim());
+        }
+    }
+    const relevant = [];
+    const needle = normalizeSpeakerName(name);
+    for (const e of worldEntries || []) {
+        const hay = normalizeSpeakerName([e.comment, ...(e.keys || [])].join(' '));
+        if (e.comment === 'FA_FORMAT' || e.comment === 'FA_LANG_zh' || e.comment === 'FA_LANG_en' || e.comment === 'FA_LANG_ja' || e.comment === 'FA_LANG_orig') continue;
+        if (hay.includes(needle) || normalizeSpeakerName(e.content).includes(needle)) relevant.push(faClip(`${e.comment ? '【' + e.comment + '】' : ''}${e.content}`, 700));
+    }
+    return {
+        name,
+        form,
+        text: faClip(parts.join('\n'), 1800) + (relevant.length ? '\n[世界书相关条目]\n' + relevant.slice(0, 6).join('\n') : ''),
+        hasInfo: Boolean(character || relevant.length),
+    };
+}
+function faLibrarySummary() {
+    return sortVoiceLibrary(settings.voiceLibrary || []).map(e => ({
+        id: e.id,
+        name: e.name,
+        category: VOICE_CATEGORY_LABELS[e.category] || e.category,
+        sub: e.sub || '',
+        desc: e.desc || '',
+    }));
+}
+function faPendingSpeakers() {
+    const names = [];
+    const seen = new Set();
+    const push = raw => {
+        const v = String(raw || '').trim();
+        if (!v) return;
+        const key = normalizeSpeakerName(v);
+        if (seen.has(key) || hasBoundVoice(v)) return;
+        seen.add(key); names.push(v);
+    };
+    for (const speaker of chatSpeakers()) push(speaker);
+    for (const ch of ctx().characters || []) if (ch?.name) push(ch.name);
+    for (const [name, voice] of Object.entries(settings.voices || {})) if (!voice) push(name);
+    return names;
+}
+async function faAiAssignVoices() {
+    const resultEl = $('ai-result');
+    const setResult = (text, isErr = false) => { if (resultEl) { resultEl.textContent = text; resultEl.style.color = isErr ? '#fca5a5' : ''; } };
+    const lib = (settings.voiceLibrary || []).filter(e => String(e?.id || '').trim());
+    if (!lib.length) { setResult('音色库为空：请先在「音色库」页添加音色（可先点「AI 补全音色标签」给音色分类）。', true); return; }
+    const speakers = faPendingSpeakers();
+    if (!speakers.length) { setResult('所有角色都已绑定音色；如需重新分配，请先清空对应绑定。'); return; }
+    const missingCount = lib.filter(e => !e.sub && !e.desc).length;
+    if (missingCount) console.debug('[Fish] 音色库中 ' + missingCount + ' 个音色未分类，AI 会在 labels 中补全');
+    setResult(`正在读取角色信息并请求 LLM（${speakers.length} 个角色、${lib.length} 个音色）…`);
+    const worldEntries = await faCollectWorldEntries();
+    const profiles = speakers.map(s => faCharacterProfile(s, worldEntries));
+    const libSummary = faLibrarySummary();
+    const systemPrompt = '你是配音导演。根据角色设定（年龄、性别、性格、人设、身份）为每个角色从音色库中挑选最合适的音色；必须只使用给出的音色 id，不要编造 id，不要使用音色库之外的声音。如果角色是同一人的不同形态（如黑化、少年期），应优先与本体使用同一音色，除非设定明确改变了年龄或性别。音色库里的 category/sub/desc 是分类标签，请优先依据它们匹配；若某些音色 sub/desc 为空，请根据 name 合理推断，并在 labels 里补全这些音色的分类（sub/desc），好让以后分配更准。';
+    const userPrompt = [
+        '【音色库（已按语言/性格分类）】',
+        JSON.stringify(libSummary, null, 0),
+        '',
+        '【待分配角色】',
+        JSON.stringify(profiles.map(p => ({ speaker: p.name, form: p.form || '', info: p.text || '（无设定信息，请按名字和常见设定推断）' })), null, 0),
+        '',
+        '请输出 JSON 对象：{"assignments":[{"speaker":"角色名","voiceId":"音色库中的 id","voiceName":"音色库中的名称","reason":"简短理由（15字内）"}],"labels":[{"id":"音色id","name":"简短中文名（2-6字，如：清冷御姐、沉稳大叔）","category":"zh|ja|en","sub":"性格小类（如：温柔/冷酷/少年/御姐/大叔）","desc":"一句话声音特点（30字内）"}]}。',
+        'assignments 为每个角色各一条；labels 为音色库中缺少分类（sub 为空）的音色补全分类与名称（已有的可不返回）。',
+    ].join('\n');
+    let parsed;
+    try {
+        parsed = faExtractJson(await faCallLLM(systemPrompt, userPrompt, 2000));
+    } catch (e) {
+        setResult('LLM 调用失败：' + (e?.message || e), true);
+        log('ERROR', 'AI 分配音色失败：' + (e?.message || e));
+        return;
+    }
+    const validIds = new Set(lib.map(e => e.id));
+    const assignments = Array.isArray(parsed?.assignments) ? parsed.assignments : [];
+    const bySpeaker = new Map(profiles.map(p => [normalizeSpeakerName(p.name), p.name]));
+    let assigned = 0;
+    for (const item of assignments) {
+        const speaker = bySpeaker.get(normalizeSpeakerName(item?.speaker));
+        if (!speaker) continue;
+        const id = String(item?.voiceId || '').trim();
+        if (!validIds.has(id)) continue;
+        if (hasBoundVoice(speaker)) continue;
+        if (!fillAutoVoiceBinding(speaker, id)) continue;
+        applyAutoBindToUi(speaker, id);
+        assigned++;
+        log('INFO', `AI 分配：角色【${speaker}】→ 音色【${item?.voiceName || id.slice(0, 8)}】${item?.reason ? '（' + item.reason + '）' : ''}`);
+    }
+    const labels = Array.isArray(parsed?.labels) ? parsed.labels : [];
+    let relabeled = 0;
+    for (const item of labels) {
+        const id = String(item?.id || '').trim();
+        const entry = (settings.voiceLibrary || []).find(e => e.id === id);
+        if (!entry || !validIds.has(id)) continue;
+        if (item.name && /^音色 [0-9a-f]{8}$/i.test(entry.name)) entry.name = String(item.name).slice(0, 30);
+        if (item.category && VOICE_CATEGORY_KEYS.includes(item.category)) entry.category = item.category;
+        if (item.sub) entry.sub = String(item.sub).slice(0, 20);
+        if (item.desc && !entry.desc) entry.desc = String(item.desc).slice(0, 120);
+        relabeled++;
+    }
+    if (assigned) syncVoices({ stop: false });
+    if (relabeled) { settings.voiceLibrary = sortVoiceLibrary(settings.voiceLibrary || []); save(); renderLibrary(); refreshVoicePickers(); }
+    setResult(`完成：已为 ${assigned} 个角色分配音色${relabeled ? `，补全 ${relabeled} 个音色标签` : ''}。`);
+}
+async function faAiLabelVoices() {
+    const resultEl = $('ai-result');
+    const setResult = (text, isErr = false) => { if (resultEl) { resultEl.textContent = text; resultEl.style.color = isErr ? '#fca5a5' : ''; } };
+    const lib = (settings.voiceLibrary || []).filter(e => String(e?.id || '').trim());
+    if (!lib.length) { setResult('音色库为空，请先添加音色。', true); return; }
+    setResult(`正在请求 LLM 为 ${lib.length} 个音色补全分类与名称…`);
+    const systemPrompt = '你是配音导演和声音设计师。根据音色名称与描述，为每个音色判断：名称（简短中文名，2-6字）、语言分类（zh/ja/en）、性格小类（如：温柔/清冷/活泼/御姐/大叔/少年/老年）、一句话声音特点。只输出 JSON。';
+    const userPrompt = [
+        '音色列表：',
+        JSON.stringify(lib.map(e => ({ id: e.id, name: e.name, category: e.category, sub: e.sub || '', desc: e.desc || '' })), null, 0),
+        '',
+        '输出 JSON：{"labels":[{"id":"音色id","name":"简短中文名","category":"zh|ja|en","sub":"性格小类","desc":"一句话声音特点（30字内）"}]}',
+    ].join('\n');
+    let parsed;
+    try {
+        parsed = faExtractJson(await faCallLLM(systemPrompt, userPrompt, 1400));
+    } catch (e) {
+        setResult('LLM 调用失败：' + (e?.message || e), true);
+        log('ERROR', 'AI 补全音色标签失败：' + (e?.message || e));
+        return;
+    }
+    const labels = Array.isArray(parsed?.labels) ? parsed.labels : [];
+    const validIds = new Set(lib.map(e => e.id));
+    let changed = 0;
+    for (const item of labels) {
+        const id = String(item?.id || '').trim();
+        if (!validIds.has(id)) continue;
+        const entry = (settings.voiceLibrary || []).find(e => e.id === id);
+        if (!entry) continue;
+        const name = String(item.name || '').trim();
+        const sub = String(item.sub || '').trim();
+        const desc = String(item.desc || '').trim();
+        const category = VOICE_CATEGORY_KEYS.includes(item.category) ? item.category : entry.category;
+        let touched = false;
+        if (name && (!entry.name || /^音色 [0-9a-f]{8}$/i.test(entry.name))) { entry.name = name.slice(0, 30); touched = true; }
+        if (sub && !entry.sub) { entry.sub = sub.slice(0, 20); touched = true; }
+        if (desc && !entry.desc) { entry.desc = desc.slice(0, 120); touched = true; }
+        if (category !== entry.category) { entry.category = category; touched = true; }
+        if (touched) changed++;
+    }
+    if (changed) { settings.voiceLibrary = sortVoiceLibrary(settings.voiceLibrary || []); save(); renderLibrary(); }
+    setResult(`完成：已更新 ${changed} 个音色的分类/标签。`);
+}
+click('ai-assign', () => faAiAssignVoices());
+click('ai-label', () => faAiLabelVoices());
 click('add', () => addVoice());
 click('save-voices', () => { syncVoices({ strict: true, stop: true }); log('INFO', '角色绑定已保存'); });
 click('reload-voices', () => {
@@ -1384,4 +1623,4 @@ for (const event of ['CHAT_CHANGED', 'MESSAGE_SWIPED', 'MESSAGE_DELETED', 'MESSA
 for (const event of ['MORE_MESSAGES_LOADED', 'CHAT_LOADED', 'APP_READY']) if (c.eventTypes[event]) c.eventSource.on(c.eventTypes[event], () => { inline.schedule(); scheduleAutoBind(200); });
 $('audio').addEventListener('pause', () => inline.schedule());
 window.addEventListener('pagehide', () => { stopAll(); clearInterval(progressTimer); inline.disconnect(); apiKey = ''; });
-log('INFO', '1.7.0 已加载；请点“升级世界书”和“添加正则”，启用 Talk-Emo 协议。');
+log('INFO', '1.9.0 已加载；请点“升级世界书”和“添加正则”，启用 Talk-Emo 协议。');
