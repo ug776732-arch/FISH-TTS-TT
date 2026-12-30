@@ -53,7 +53,7 @@ fishDock.innerHTML = `
     <div><b>Fish 对话音声</b><small id="fa-status">就绪</small></div>
   </div>
   <div class="fa-dock-actions">
-    <span class="fa-dock-version">v2.0.1</span>
+    <span class="fa-dock-version">v2.0.2</span>
     <button class="fa-icon-btn" id="fa-dock-close" type="button" title="收起" aria-label="收起面板">✕</button>
   </div>
 </div>
@@ -798,21 +798,36 @@ function readLibraryRow(row) {
     return id && name ? { id, name, category, sub, desc, personality } : null;
 }
 function addLibraryRow(entry = {}) {
+    // 卡片式布局：每个音色一张卡，信息分块直排，不用横向滚动的细条
     const row = document.createElement('div'); row.className = 'fa-lib-row';
+    const head = document.createElement('div'); head.className = 'fa-lib-head';
+
     const categorySelect = document.createElement('select'); categorySelect.className = 'fa-lib-category';
+    categorySelect.title = '语言分类';
     for (const key of VOICE_CATEGORY_KEYS) {
         const option = document.createElement('option'); option.value = key; option.textContent = VOICE_CATEGORY_LABELS[key];
         categorySelect.append(option);
     }
     categorySelect.value = VOICE_CATEGORY_KEYS.includes(entry.category) ? entry.category : 'zh';
-    const subInput = document.createElement('input'); subInput.className = 'text_pole fa-lib-sub'; subInput.placeholder = '小类（如：低沉）'; subInput.value = entry.sub || '';
     const nameInput = document.createElement('input'); nameInput.className = 'text_pole fa-lib-name'; nameInput.placeholder = '名称（如：自用低沉）'; nameInput.value = entry.name || '';
-    const descInput = document.createElement('input'); descInput.className = 'text_pole fa-lib-desc'; descInput.placeholder = '描述 / 标签（如：清冷御姐）'; descInput.value = entry.desc || '';
-    const personalityInput = document.createElement('input'); personalityInput.className = 'text_pole fa-lib-personality'; personalityInput.placeholder = '性格设定（如：温柔/清冷/活泼/御姐/大叔）'; personalityInput.title = '这个音色适合什么性格的人物'; personalityInput.value = entry.personality || '';
-    const idInput = document.createElement('input'); idInput.className = 'text_pole fa-lib-id'; idInput.placeholder = '音色 ID'; idInput.value = entry.id || '';
-    const previewBtn = document.createElement('button'); previewBtn.className = 'menu_button'; previewBtn.textContent = '试听';
+    const subInput = document.createElement('input'); subInput.className = 'text_pole fa-lib-sub'; subInput.placeholder = '小类（如：低沉）'; subInput.value = entry.sub || '';
+    const idInput = document.createElement('input'); idInput.className = 'text_pole fa-lib-id'; idInput.placeholder = '音色 ID（32 位）'; idInput.value = entry.id || '';
+    const previewBtn = document.createElement('button'); previewBtn.className = 'menu_button'; previewBtn.textContent = '试听'; previewBtn.title = '试听这个音色';
     const defaultBtn = document.createElement('button'); defaultBtn.className = 'menu_button'; defaultBtn.textContent = '设为默认';
-    const deleteBtn = document.createElement('button'); deleteBtn.className = 'menu_button'; deleteBtn.textContent = '×'; deleteBtn.title = '删除此音色';
+    const deleteBtn = document.createElement('button'); deleteBtn.className = 'menu_button'; deleteBtn.textContent = '删除'; deleteBtn.title = '从音色库删除此音色';
+    head.append(categorySelect, nameInput, subInput, idInput, previewBtn, defaultBtn, deleteBtn);
+
+    const body = document.createElement('div'); body.className = 'fa-lib-body';
+    const descLabel = document.createElement('label'); descLabel.className = 'fa-lib-field';
+    const descTitle = document.createElement('span'); descTitle.className = 'fa-lib-label'; descTitle.textContent = '音色介绍 / 描述';
+    const descInput = document.createElement('textarea'); descInput.className = 'text_pole fa-lib-desc'; descInput.placeholder = '这个音色听起来怎么样（如：成熟稳重、嗓音低沉略带沙哑）'; descInput.value = entry.desc || ''; descInput.rows = 2;
+    descLabel.append(descTitle, descInput);
+    const persLabel = document.createElement('label'); persLabel.className = 'fa-lib-field';
+    const persTitle = document.createElement('span'); persTitle.className = 'fa-lib-label'; persTitle.textContent = '性格设定（适合什么人物）';
+    const personalityInput = document.createElement('textarea'); personalityInput.className = 'text_pole fa-lib-personality'; personalityInput.placeholder = '适合什么性格的人物（如：温柔体贴、外冷内热、适合御姐/沉稳大叔）'; personalityInput.title = '这个音色适合什么性格的人物，AI 分配音色时会参考'; personalityInput.value = entry.personality || ''; personalityInput.rows = 2;
+    persLabel.append(persTitle, personalityInput);
+    body.append(descLabel, persLabel);
+
     for (const el of [categorySelect, subInput, nameInput, descInput, personalityInput, idInput]) {
         el.addEventListener('input', scheduleLibrarySync);
         el.addEventListener('change', scheduleLibrarySync);
@@ -840,7 +855,7 @@ function addLibraryRow(entry = {}) {
         log('INFO', `已把音色库【${formatLibraryLabel(itemEntry)}】设为默认音色`);
     };
     deleteBtn.onclick = () => { row.remove(); syncLibrary(); };
-    row.append(categorySelect, subInput, nameInput, descInput, personalityInput, idInput, previewBtn, defaultBtn, deleteBtn);
+    row.append(head, body);
     $('library-rows').append(row);
     return row;
 }
@@ -1289,9 +1304,15 @@ async function faLlmCall(messages, { maxTokens = 1200, purpose = '' } = {}) {
     } finally { clearTimeout(timer); }
 }
 function faLlmExtractJson(text) {
-    const raw = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+    let raw = String(text || '').trim();
+    // 去掉 <think>…</think> 等推理段（推理模型常把思考写进正文）
+    raw = raw.replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '').trim();
+    // 去掉 Markdown 代码围栏
+    raw = raw.replace(/^```(?:json|JSON)?\s*/m, '').replace(/```\s*$/m, '').trim();
+    if (!raw) throw new Error('LLM 返回内容为空（可能是模型把输出额度用在思考上）');
     const start = raw.search(/[\[{]/);
-    if (start < 0) throw new Error('LLM 没有返回 JSON：' + faClip(raw, 120));
+    if (start < 0) throw new Error('LLM 没有返回 JSON：' + faClip(raw, 160));
+    // 从第一个 { 或 [ 开始做括号配对（跳过字符串内的括号）
     let depth = 0, inStr = false, esc = false, end = -1;
     for (let i = start; i < raw.length; i++) {
         const ch = raw[i];
@@ -1301,14 +1322,40 @@ function faLlmExtractJson(text) {
         else if (ch === '}' || ch === ']') { depth--; if (depth === 0) { end = i + 1; break; } }
     }
     const body = end > 0 ? raw.slice(start, end) : raw.slice(start);
-    return JSON.parse(body);
-}
-async function faLlmJson(systemPrompt, userPrompt, maxTokens = 1400) {
+    try { return JSON.parse(body); }
+    catch (firstErr) {
+        // 常见容错：中文引号、尾随逗号、全角逗号
+        let fixed = body
+            .replace(/[“”]/g, '"').replace(/[‘’]/g, "'")
+            .replace(/，/g, ',')
+            .replace(/,\s*([}\]])/g, '$1');
+        try { return JSON.parse(fixed); }
+        catch (secondErr) {
+            // 若被截断（depth 未闭合），尝试补齐括号后解析
+            if (end < 0) {
+                let s = fixed, opens = [], str = false, es = false;
+                for (const ch of s) {
+                    if (str) { if (es) es = false; else if (ch === '\\') es = true; else if (ch === '"') str = false; continue; }
+                    if (ch === '"') str = true;
+                    else if (ch === '{' || ch === '[') opens.push(ch);
+                    else if (ch === '}' || ch === ']') opens.pop();
+                }
+                if (str) s += '"';
+                while (opens.length) s += opens.pop() === '{' ? '}' : ']';
+                try { return JSON.parse(s); } catch (e) {}
+            }
+            throw new Error('LLM 返回无法解析为 JSON：' + faClip(raw, 200));
+        }
+    }
+}async function faLlmJson(systemPrompt, userPrompt, maxTokens = 1400) {
     const cfg = faLlmCfg();
     const sys = (cfg.systemPrefix ? cfg.systemPrefix.trim() + '\n' : '') + systemPrompt + '\n只输出 JSON，不要任何解释、不要 Markdown 代码块。';
     const raw = await faLlmCall([{ role: 'system', content: sys }, { role: 'user', content: userPrompt }], { maxTokens });
     try { return faLlmExtractJson(raw); }
-    catch (e) { throw new Error('LLM 返回无法解析为 JSON：' + faClip(raw, 160)); }
+    catch (e) {
+        const clipped = faClip(String(raw || '').replace(/\\s+/g, ' '), 200);
+        throw new Error('LLM 返回无法解析为 JSON（' + (e?.message || e) + '）。原始返回：' + clipped);
+    }
 }
 // ---------- 内置 LLM 配置界面 ----------
 // ---------- 内置 LLM：自动获取模型列表 ----------
@@ -1502,8 +1549,20 @@ function faApplyAnalysis(item) {
     store[key] = { gender: String(item.gender || '').trim(), age: String(item.age || '').trim(), personality: String(item.personality || '').trim(), voiceStyle: String(item.voiceStyle || '').trim(), summary: String(item.summary || '').trim(), updatedAt: Date.now() };
     return true;
 }
-function faAnalysisPrompt(profiles, libSummary) {
-    const sys = '你是配音导演与人物分析师。请仔细阅读每个角色的设定（年龄、性别、性格、人设、身份、世界书条目），先用简洁中文分析其性格，再给出适合的配音风格。性格分析要具体（例如：外冷内热、温柔体贴、活泼开朗、阴郁偏执、成熟稳重、少年感、娇俏御姐等），不要只写笼统形容词。最后从音色库中为每个角色挑选最匹配的音色（只能使用给出的音色 id）。';
+function faUsedVoiceIds(lib) {
+    const used = new Map(); // id -> count of roles already bound to it
+    for (const [name, voice] of Object.entries(settings.voices || {})) {
+        const id = typeof voice === 'string' ? voice : (voice?.default || '');
+        if (id) used.set(id, (used.get(id) || 0) + 1);
+    }
+    const libIds = new Set((lib || []).map(e => e.id));
+    return [...used.keys()].filter(id => libIds.has(id));
+}
+function faAnalysisPrompt(profiles, libSummary, alreadyUsedIds = []) {
+    const usedNote = alreadyUsedIds.length
+        ? `注意：音色库里这些 id 已被其他角色占用，除非角色设定高度相似，否则不要再次分配给别的角色：${JSON.stringify(alreadyUsedIds)}。`
+        : '';
+    const sys = '你是配音导演与人物分析师。请仔细阅读每个角色的设定（年龄、性别、性格、人设、身份、世界书条目），先用简洁中文分析其性格，再给出适合的配音风格。性格分析要具体（例如：外冷内热、温柔体贴、活泼开朗、阴郁偏执、成熟稳重、少年感、娇俏御姐等），不要只写笼统形容词。最后为每个角色从音色库中选择最匹配的音色：只能使用给出的音色 id；同一个音色尽量不要分配给两个不同角色，优先给每个角色不同的音色，音色不够时再按性格相似度复用。';
     const user = [
         '【音色库】',
         JSON.stringify(libSummary, null, 0),
@@ -1511,8 +1570,9 @@ function faAnalysisPrompt(profiles, libSummary) {
         '【待分析角色】',
         JSON.stringify(profiles.map(p => ({ speaker: p.name, form: p.form || '', info: p.text || '（无设定信息，请按名字和常见设定推断）' })), null, 0),
         '',
-        '输出 JSON：{"analysis":[{"speaker":"角色名","gender":"男|女|未知","age":"如 25岁 / 少年 / 中年 / 老年","personality":"性格分析（30-80字，含性格关键词）","voiceStyle":"配音风格（15-40字）","summary":"一句话总结（20字内）"}],"assignments":[{"speaker":"角色名","voiceId":"音色库中的 id","voiceName":"音色库中的名称","reason":"简短理由（20字内）"}],"labels":[{"id":"音色id","name":"简短中文名（2-6字）","category":"zh|ja|en","sub":"性格小类（如：温柔/清冷/活泼/御姐/大叔/少年/老年）","desc":"一句话声音特点（30字内）","personality":"适合的人物性格（20-40字）"}]}',
-        'analysis 为每个角色各一条；assignments 为每个角色各一条；labels 只为音色库中缺少 personality 或 sub 的音色补全。',
+        '【输出格式】只输出一个合法 JSON 对象，不要任何解释、不要 Markdown：{"analysis":[{"speaker":"角色名","gender":"男|女|未知","age":"如 25岁 / 少年 / 中年 / 老年","personality":"性格分析（30-80字，含性格关键词）","voiceStyle":"配音风格（15-40字）","summary":"一句话总结（20字内）"}],"assignments":[{"speaker":"角色名","voiceId":"音色库中的 id","voiceName":"音色库中的名称","reason":"简短理由（20字内）"}],"labels":[{"id":"音色id","name":"简短中文名（2-6字）","category":"zh|ja|en","sub":"性格小类（如：温柔/清冷/活泼/御姐/大叔/少年/老年）","desc":"一句话声音特点（30字内）","personality":"适合的人物性格（20-40字）"}]}',
+        'analysis 为每个角色各一条；assignments 为每个角色各一条，voiceId 必须是上面音色库中出现过的 id，不能编造；labels 只为音色库中缺少 personality 或 sub 的音色补全。',
+        usedNote,
     ].join('\n');
     return { sys, user };
 }
@@ -1552,7 +1612,8 @@ async function faAiAssignVoices() {
     const worldEntries = await faCollectWorldEntries();
     const profiles = speakers.map(s => faCharacterProfile(s, worldEntries));
     const libSummary = faLibrarySummary();
-    const { sys, user } = faAnalysisPrompt(profiles, libSummary);
+    const usedIds = faUsedVoiceIds(lib);
+    const { sys, user } = faAnalysisPrompt(profiles, libSummary, usedIds);
     let parsed;
     try { parsed = await faLlmJson(sys, user, 2200); }
     catch (e) { setResult('内置 LLM 调用失败：' + (e?.message || e), true); log('ERROR', 'AI 分配音色失败：' + (e?.message || e)); return; }
@@ -1563,17 +1624,47 @@ async function faAiAssignVoices() {
         if (faApplyAnalysis(item)) analyzed++;
     }
     const bySpeaker = new Map(profiles.map(p => [faNormName(p.name), p.name]));
+    // 现有绑定里每个音色被多少个角色占用
+    const usage = new Map();
+    for (const [, voice] of Object.entries(settings.voices || {})) {
+        const vid = typeof voice === 'string' ? voice : (voice?.default || '');
+        if (vid) usage.set(vid, (usage.get(vid) || 0) + 1);
+    }
+    const items = Array.isArray(parsed?.assignments) ? parsed.assignments : [];
     let assigned = 0;
-    for (const item of Array.isArray(parsed?.assignments) ? parsed.assignments : []) {
+    let skippedDuplicate = 0;
+    for (const item of items) {
         const speaker = bySpeaker.get(faNormName(item?.speaker));
         if (!speaker) continue;
         const id = String(item?.voiceId || '').trim();
         if (!validIds.has(id) || hasBoundVoice(speaker)) continue;
+        // 同一个音色不重复分给不同角色：若该音色已被占用（含本次已分配），跳过，让下面回退逻辑补配
+        if ((usage.get(id) || 0) > 0) { skippedDuplicate++; continue; }
         if (!fillAutoVoiceBinding(speaker, id)) continue;
         applyAutoBindToUi(speaker, id);
+        usage.set(id, (usage.get(id) || 0) + 1);
         assigned++;
         log('INFO', `AI 分配：角色【${speaker}】→ 音色【${item?.voiceName || id.slice(0, 8)}】${item?.reason ? '（' + item.reason + '）' : ''}`);
     }
+    // 回退：只给 AI 明确建议过（在 assignments 里）但被跳过/没分到的角色补配未被占用的音色；没有 AI 建议的角色不主动分配
+    const suggested = new Set(items.map(x => faNormName(x?.speaker)).filter(Boolean));
+    const language = settings.language === 'orig' ? 'zh' : settings.language;
+    for (const p of profiles) {
+        const speaker = p.name;
+        if (!suggested.has(faNormName(speaker))) continue;
+        if (hasBoundVoice(speaker)) continue;
+        const free = lib.filter(e => !usage.get(e.id));
+        if (!free.length) { log('WARN', `AI 分配：音色库已用尽，角色【${speaker}】没有可用音色`); continue; }
+        let best = null;
+        try { best = pickAutoVoice(p, free, language, 6); } catch (e) { best = null; }
+        const chosen = best?.entry || free[0];
+        if (!fillAutoVoiceBinding(speaker, chosen.id)) continue;
+        applyAutoBindToUi(speaker, chosen.id);
+        usage.set(chosen.id, (usage.get(chosen.id) || 0) + 1);
+        assigned++;
+        log('INFO', `AI 回退分配：角色【${speaker}】→ 音色【${chosen.name}】${best ? '（词法匹配）' : '（未占用优先）'}`);
+    }
+    if (skippedDuplicate) log('WARN', `AI 分配：${skippedDuplicate} 个角色被建议了已占用的音色，已改配其他音色`);
     const relabeled = faApplyLabels(parsed?.labels, lib);
     if (assigned) syncVoices({ stop: false });
     save();
@@ -1923,4 +2014,4 @@ for (const event of ['CHAT_CHANGED', 'MESSAGE_SWIPED', 'MESSAGE_DELETED', 'MESSA
 for (const event of ['MORE_MESSAGES_LOADED', 'CHAT_LOADED', 'APP_READY']) if (c.eventTypes[event]) c.eventSource.on(c.eventTypes[event], () => { inline.schedule(); scheduleAutoBind(200); faAiAutoSchedule(1200); });
 $('audio').addEventListener('pause', () => inline.schedule());
 window.addEventListener('pagehide', () => { stopAll(); clearInterval(progressTimer); inline.disconnect(); apiKey = ''; });
-log('INFO', '2.0.1 已加载；请点“升级世界书”和“添加正则”，启用 Talk-Emo 协议。');
+log('INFO', '2.0.2 已加载；请点“升级世界书”和“添加正则”，启用 Talk-Emo 协议。');
