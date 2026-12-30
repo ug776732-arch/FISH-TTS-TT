@@ -1,4 +1,4 @@
-import { BrowserAudioStore, synthesizeBrowser } from './browser-audio.mjs';
+﻿import { BrowserAudioStore, synthesizeBrowser } from './browser-audio.mjs';
 import { DEFAULTS, extract, resolveVoice, normalizeSpeakerName, parseSpeakerAndForm, findVoiceKey, pickAutoVoice, selectLanguage, upgradeWorldbook, blocks, dialogueRecords, segmentFromBlock, isBlocked, buildCharacterFormWorldbookEntry } from './core.mjs';
 import { SpeechQueue } from './player.mjs';
 import { SynthesisQueue } from './synthesis.mjs';
@@ -435,21 +435,29 @@ function modelListUrl() {
     const raw = (settings.baseUrl || 'https://api.fish.audio').trim().replace(/\/+$/, '');
     return raw.replace(/\/v1$/, '') + '/v1/models';
 }
+function modelListCandidates() {
+    const list = [modelListUrl()];
+    for (const u of ['http://127.0.0.1:8765/v1/models', 'http://localhost:8765/v1/models']) if (!list.includes(u)) list.push(u);
+    return list;
+}
 async function refreshModelList(silent) {
     setModelOptions([], settings.model);
-    try {
-        const key = (apiKey || settings.savedApiKey || '').trim();
-        const headers = key ? { Authorization: 'Bearer ' + key } : {};
-        const r = await fetch(modelListUrl(), { headers });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        const data = await r.json();
-        const list = (data.data || data.models || []).map(x => (typeof x === 'string' ? x : (x.id || x.model || ''))).filter(Boolean);
-        if (!list.length) throw new Error('没有可用模型');
-        setModelOptions(list, settings.model);
-        if (!silent) { log('INFO', `模型列表已刷新：${list.length} 个`); $('model-hint').textContent = `模型列表已刷新：${list.length} 个`; }
-    } catch (e) {
-        if (!silent) { log('WARN', `获取模型列表失败（${e.message || e}），保留默认列表`); $('model-hint').textContent = '获取模型列表失败，已保留默认列表'; }
+    const key = (apiKey || settings.savedApiKey || '').trim();
+    const headers = key ? { Authorization: 'Bearer ' + key } : {};
+    let lastErr = null;
+    for (const url of modelListCandidates()) {
+        try {
+            const r = await fetch(url, { headers });
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            const data = await r.json();
+            const list = (data.data || data.models || []).map(x => (typeof x === 'string' ? x : (x.id || x.model || ''))).filter(id => id && !/^fish-/.test(id));
+            if (!list.length) throw new Error('没有可用模型');
+            setModelOptions(list, settings.model);
+            if (!silent) { log('INFO', `模型列表已刷新：${list.length} 个（来源 ${url}）`); $('model-hint').textContent = `模型列表已刷新：${list.length} 个（来源 ${url}）`; }
+            return;
+        } catch (e) { lastErr = e; }
     }
+    if (!silent) { log('WARN', `获取模型列表失败（${lastErr?.message || lastErr}），保留默认列表`); $('model-hint').textContent = '获取模型列表失败，已保留默认列表（可手选内置模型）'; }
 }
 click('model-refresh', () => refreshModelList(false));
 $('base').addEventListener('change', () => { refreshModelList(true); });
