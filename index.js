@@ -53,7 +53,7 @@ fishDock.innerHTML = `
     <div><b>Fish 对话音声</b><small id="fa-status">就绪</small></div>
   </div>
   <div class="fa-dock-actions">
-    <span class="fa-dock-version">v2.0.0</span>
+    <span class="fa-dock-version">v2.0.1</span>
     <button class="fa-icon-btn" id="fa-dock-close" type="button" title="收起" aria-label="收起面板">✕</button>
   </div>
 </div>
@@ -191,7 +191,13 @@ fishDock.innerHTML = `
     <h3>内置 LLM（自动分配音色）</h3>
     <label>API 地址 <input id="fa-llm-url" class="text_pole" placeholder="https://api.openai.com/v1 或完整 /chat/completions"></label>
     <label>API Key <input id="fa-llm-key" class="text_pole" type="password" autocomplete="off"></label>
-    <label>模型 <input id="fa-llm-model" class="text_pole" placeholder="如 gpt-4o-mini / deepseek-chat"></label>
+    <label>模型
+      <div class="fa-row fa-row-tight">
+        <select id="fa-llm-model" class="text_pole" style="flex:1"></select>
+        <button id="fa-llm-model-refresh" type="button">刷新模型</button>
+      </div>
+      <small class="fa-muted" id="fa-llm-model-hint">模型列表自动从该地址的 /v1/models 获取（不消耗生成额度）</small>
+    </label>
     <div class="fa-row fa-row-tight">
       <button id="fa-llm-save" type="button">保存 LLM 配置</button>
       <button id="fa-llm-test" type="button">测试连接</button>
@@ -1305,20 +1311,72 @@ async function faLlmJson(systemPrompt, userPrompt, maxTokens = 1400) {
     catch (e) { throw new Error('LLM 返回无法解析为 JSON：' + faClip(raw, 160)); }
 }
 // ---------- 内置 LLM 配置界面 ----------
+// ---------- 内置 LLM：自动获取模型列表 ----------
+async function faLlmFetchModels() {
+    const url = faLlmNormalizeUrl($('llm-url')?.value || faLlmCfg().url);
+    const key = ($('llm-key')?.value || faLlmCfg().key || '').trim();
+    if (!url) throw new Error('请先填写 API 地址');
+    const c = ctx();
+    const headers = typeof c.getRequestHeaders === 'function' ? c.getRequestHeaders() : { 'Content-Type': 'application/json' };
+    const res = await fetch('/api/backends/chat-completions/status', {
+        method: 'POST', headers,
+        body: JSON.stringify({ chat_completion_source: 'openai', reverse_proxy: url, proxy_password: key }),
+    });
+    if (!res.ok) {
+        const txt = await res.text().catch(() => '');
+        let msg = '';
+        try { const j = JSON.parse(txt); msg = j?.error?.message || j?.message || j?.error || ''; } catch (e) { msg = txt; }
+        throw new Error(`获取模型列表失败：HTTP ${res.status}${msg ? '：' + faLlmRedact(String(typeof msg === 'string' ? msg : JSON.stringify(msg)).slice(0, 160)) : ''}`);
+    }
+    let data;
+    try { data = await res.json(); } catch (e) { throw new Error('模型列表响应不是合法 JSON'); }
+    if (!data || data?.error) throw new Error('获取模型列表失败：地址或 Key 不对（401=Key 无效，404=地址不对，可试试补/去掉结尾的 /v1）');
+    const rawList = Array.isArray(data?.data) ? data.data : (Array.isArray(data?.models) ? data.models : (Array.isArray(data) ? data : []));
+    const ids = rawList.map(m => (typeof m === 'string' ? m : (m?.id || m?.name || m?.model || ''))).map(x => String(x || '').trim()).filter(Boolean);
+    return [...new Set(ids)];
+}
+function faLlmSetModelOptions(list, current) {
+    const sel = $('llm-model'); if (!sel) return;
+    const models = [...new Set([...(list || []), ...(current ? [current] : [])])];
+    sel.replaceChildren(...models.map(m => { const o = document.createElement('option'); o.value = m; o.textContent = m; return o; }));
+    sel.value = current && models.includes(current) ? current : (models[0] || '');
+    const hint = $('llm-model-hint');
+    if (hint) hint.textContent = models.length ? `模型列表：${models.length} 个（来自 /models 接口）` : '模型列表为空：请先填 API 地址并点「刷新模型」，或检查地址/Key';
+}
+async function faLlmRefreshModels(silent = false) {
+    const hint = $('llm-model-hint');
+    if (hint && !silent) hint.textContent = '正在获取模型列表…';
+    try {
+        const list = await faLlmFetchModels();
+        const current = faLlmCfg().model || $('llm-model')?.value || '';
+        faLlmSetModelOptions(list, current);
+        if (!silent) log('INFO', `内置 LLM 模型列表已刷新：${list.length} 个`);
+        return list;
+    } catch (e) {
+        if (hint) hint.textContent = e?.message || String(e);
+        if (!silent) log('WARN', '获取 LLM 模型列表失败：' + (e?.message || e));
+        return [];
+    }
+}
+click('llm-model-refresh', () => faLlmRefreshModels(false));
 function faLlmRefreshStatus(text) { const el = $('llm-status'); if (el) el.textContent = text || ''; }
 function faLlmStatus(text, isErr = false) { faLlmRefreshStatus(text); const el = $('llm-status'); if (el) el.style.color = isErr ? '#fca5a5' : ''; }
 function faLlmLoadUi() {
     const cfg = faLlmCfg();
     if ($('llm-url')) $('llm-url').value = cfg.url || '';
     if ($('llm-key')) $('llm-key').value = cfg.key || '';
-    if ($('llm-model')) $('llm-model').value = cfg.model || '';
     if ($('llm-temp')) $('llm-temp').value = cfg.temperature;
     if ($('llm-timeout')) $('llm-timeout').value = cfg.timeoutSec;
     if ($('llm-stream')) $('llm-stream').checked = !!cfg.stream;
     if ($('llm-exclude')) $('llm-exclude').value = cfg.excludeParams || '';
     if ($('llm-sysprefix')) $('llm-sysprefix').value = cfg.systemPrefix || '';
+    // 模型下拉：先用已保存的模型占位，再自动从 /models 拉取刷新
+    faLlmSetModelOptions(cfg.model ? [cfg.model] : [], cfg.model || '');
+    if (cfg.url) faLlmRefreshModels(true);
 }
 faLlmLoadUi();
+$('llm-url')?.addEventListener('change', () => { faLlmRefreshModels(true); });
+$('llm-key')?.addEventListener('change', () => { faLlmRefreshModels(true); });
 click('llm-save', () => {
     faLlmSaveCfg({
         url: faLlmNormalizeUrl($('llm-url').value),
@@ -1865,4 +1923,4 @@ for (const event of ['CHAT_CHANGED', 'MESSAGE_SWIPED', 'MESSAGE_DELETED', 'MESSA
 for (const event of ['MORE_MESSAGES_LOADED', 'CHAT_LOADED', 'APP_READY']) if (c.eventTypes[event]) c.eventSource.on(c.eventTypes[event], () => { inline.schedule(); scheduleAutoBind(200); faAiAutoSchedule(1200); });
 $('audio').addEventListener('pause', () => inline.schedule());
 window.addEventListener('pagehide', () => { stopAll(); clearInterval(progressTimer); inline.disconnect(); apiKey = ''; });
-log('INFO', '2.0.0 已加载；请点“升级世界书”和“添加正则”，启用 Talk-Emo 协议。');
+log('INFO', '2.0.1 已加载；请点“升级世界书”和“添加正则”，启用 Talk-Emo 协议。');
