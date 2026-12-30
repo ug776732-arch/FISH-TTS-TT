@@ -33,76 +33,212 @@ let librarySyncTimer = 0;
 const autoVoiceMissed = new Set();
 let autoVoiceEmptyLogged = false;
 let autoBindTimer = 0;
-const root = document.createElement('section'); root.id = 'fish-dialogue';
-root.innerHTML = `
-<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header" role="button" tabindex="0"><b>Fish 对话音声</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><small>版本 1.7.0</small>
-<div class="fa-status" id="fa-status">就绪</div>
-<label class="checkbox_label"><input id="fa-auto" type="checkbox"> 新回复自动配音</label><small>按顺序生成对白并保存到本地，不自动播放。</small>
-<div class="fa-row"><button id="fa-latest">聊天序号音频生成</button></div>
-<label>聊天文本序号（留空为最新回复）<input id="fa-message" type="number" min="0" class="text_pole"></label>
-<details open><summary>连接设置</summary>
-<label>Base URL（服务根地址，末尾 /v1 也可）<input id="fa-base" class="text_pole"></label>
-<label>API Key<input id="fa-key" class="text_pole" type="password" autocomplete="off"></label>
-<button id="fa-key-save">保存API KEY</button><small>保存到账户设置；留空保存可清除。账户设置备份可能包含此密钥。</small>
-<label>语音引擎<select id="fa-model" class="text_pole"><option value="s2.1-pro-free">s2.1-pro-free</option><option value="s2.1-pro">s2.1-pro</option><option value="s2-pro">s2-pro</option><option value="s1">s1</option><option value="drama-3-preview">drama-3-preview</option></select></label><div class="fa-row"><button id="fa-model-refresh" type="button">刷新模型列表</button><small id="fa-model-hint">模型列表来自服务端 /v1/models（失败时保留默认列表）</small></div>
-<label class="checkbox_label"><input id="fa-direct-fetch" type="checkbox"> 前端直连 / 本地代理（TauriTavern 勾选此项，绕过 CORS 代理）</label>
-<small>原生酒馆依赖 enableCorsProxy；TauriTavern 或配合本地反代（如 127.0.0.1）请勾选直连。</small>
-</details>
-<details open><summary>语言与世界书</summary>
-<label>专用世界书名称<input id="fa-book" class="text_pole"></label>
-<label>输出语言<select id="fa-language"><option value="orig">原文（关闭配音世界书）</option><option value="zh">中文</option><option value="en">英语</option><option value="ja">日语</option></select></label>
-<div class="fa-row"><button id="fa-apply-language">应用语言</button><button id="fa-install-book">安装 / 挂载世界书</button><button id="fa-upgrade-book">升级世界书</button><button id="fa-add-regex">添加正则</button></div>
-<small>语言选择在“应用”成功后生效；只改变下一次聊天生成的提示词，旧消息不会自动翻译。挂载为全局世界书，语言条目为该账户所有聊天共享。</small>
-<label class="checkbox_label"><input id="fa-fallback" type="checkbox"> 无标记时兼容普通双引号</label>
-</details>
-<details open><summary>角色音色</summary>
-<div class="fa-default-heading"><label for="fa-default">默认音色 ID</label><button id="fa-preview-default" type="button">试听默认音色</button></div><input id="fa-default" class="text_pole"><div class="fa-row" style="margin-top:6px"><input id="fa-voice-id-quick" class="text_pole" placeholder="输入或粘贴音色 ID / 分享链接，点右侧保存进音色库" style="flex:1"><button id="fa-voice-id-save" type="button">保存音色 ID</button></div>
-<label class="checkbox_label"><input id="fa-auto-voice" type="checkbox"> 自动为未绑定角色匹配音色</label><small>开启后，聊天中出现且尚未绑定音色的角色会自动从音色库按角色描述补配；已有绑定不会被覆盖。</small>
-<label class="checkbox_label"><input id="fa-block-enabled" type="checkbox"> 启用角色屏蔽</label>
-<label>屏蔽角色名字（每行一个）<textarea id="fa-block-names" class="text_pole" rows="2" placeholder="例如：屏蔽角色名字"></textarea></label>
-<small>屏蔽只影响语音，中文对白照常显示。修改后立即停止当前队列。</small>
-<small>角色名自动归一化全角/半角、大小写和空白；编辑后自动保存，空白音色使用默认音色。</small>
-<div id="fa-voices"></div><button id="fa-add">添加角色</button><button id="fa-save-voices">保存角色绑定</button><button id="fa-reload-voices">重新加载绑定</button>
-</details>
-<details open><summary>音色库</summary>
-<label>试听模式<select id="fa-voice-preview-mode"><option value="greeting">主类语言问候</option><option value="onomatopoeia">拟声词</option></select></label>
-<details><summary>试听文字设置</summary>
-<label>中文试听文字<input id="fa-preview-text-zh" class="text_pole"></label>
-<label>日语试听文字<input id="fa-preview-text-ja" class="text_pole"></label>
-<label>英语试听文字<input id="fa-preview-text-en" class="text_pole"></label>
-<label>拟声词试听文字<input id="fa-preview-text-ono" class="text_pole"></label>
-</details>
-<small>音色库按中文 / 日语 / 英语三大主类管理；下拉选项只显示名称，鼠标悬停可查看完整 ID。“描述 / 标签”用于自动匹配角色音色。</small>
-<div id="fa-library-rows"></div>
-<button id="fa-library-add">添加音色</button>
-<label>批量粘贴音色（主类标题行可选，可写“日语/低沉”作为小类）<textarea id="fa-library-batch" class="text_pole" rows="5" placeholder="日语&#10;70b6d85050654441b5280bc0808bab11 自用低沉&#10;&#10;中文&#10;1a4942a3672d4420b23e3c9c97015e3d 姐姐"></textarea></label>
-<div class="fa-row"><button id="fa-library-batch-apply">解析并加入</button><button id="fa-library-export">导出音色库</button><button id="fa-library-import">导入音色库</button><input id="fa-library-import-file" type="file" accept="application/json,.json" hidden></div>
-<small>音色库独立于音声预设；预设只保存默认音色和角色绑定（含特殊形态）。</small>
-</details>
-<details open><summary>音声预设</summary>
-<label>预设名称<input id="fa-preset-name" class="text_pole" placeholder="例如：日常角色包"></label>
-<label>选择预设<select id="fa-preset-select"><option value="">选择预设…</option></select></label>
-<div class="fa-row"><button id="fa-preset-apply">应用预设</button><button id="fa-preset-save">保存为预设</button><button id="fa-preset-rename">重命名</button><button id="fa-preset-delete">删除预设</button></div>
-<div class="fa-row"><button id="fa-preset-export">导出预设</button><button id="fa-preset-import">导入预设</button><input id="fa-preset-import-file" type="file" accept="application/json,.json" hidden></div>
-<small>音声预设只包含默认音色和全部角色绑定（含特殊形态）；应用会覆盖当前角色音色并停止队列。连接、语言、屏蔽名单不随预设变化。</small>
-</details>
-<details><summary>合成进度 / 已生成语音 <span class="fa-version">本地保存</span></summary>
-<div id="fa-progress-summary" role="status">尚无合成任务</div><progress id="fa-progress-bar" max="1" value="0"></progress>
-<div class="fa-row"><button id="fa-cancel-generation">取消合成队列</button></div>
-<small>字节数来自浏览器实际接收量。上游不提供总长度时不显示虚构百分比。</small><div id="fa-progress-list"></div>
-<div class="fa-row"><button id="fa-library-refresh">刷新语音列表</button></div>
-<small id="fa-library-path">保存在当前浏览器中；清除网站数据会删除音频。可逐条下载。</small>
-<label>最大保留数量（1–10000）<input id="fa-limit" type="number" min="1" max="10000" value="200" class="text_pole"></label>
-<button id="fa-limit-save">保存数量并清理超出的最旧音频</button>
-<small>只清理本插件保存的文件。被清理的句子再次点击时可重新生成。</small>
-<div id="fa-library-list"></div>
-</details>
-<details><summary>日志</summary><div class="fa-row"><button id="fa-log-export">导出日志</button><button id="fa-log-clear">清空日志</button></div><pre id="fa-logs"></pre></details>
-</div></div>`;
-(document.querySelector('#extensions_settings2') || document.querySelector('#extensions_settings') || document.body).append(root);
-for (const button of root.querySelectorAll('button')) button.classList.add('menu_button');
-root.querySelector('.inline-drawer-header').addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.currentTarget.click();}});
-const $ = id => id === 'audio' ? audio : root.querySelector('#fa-' + id);
+const fishFab = document.createElement('button');
+fishFab.id = 'fish-dialogue-fab';
+fishFab.type = 'button';
+fishFab.title = 'Fish 对话音声';
+fishFab.setAttribute('aria-label', '打开 Fish 对话音声面板');
+fishFab.innerHTML = `<svg viewBox="0 0 64 64" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M6 33c7-11 18-17 30-17 8 0 13 3 17 8l9-8c1 6-1 12-6 16 2 8-2 15-9 19-6 4-14 5-22 3-8-1-15-5-18-10 6 2 11 1 15-2-7-2-13-5-16-9z"/><circle cx="41" cy="26" r="3.2" fill="#ffffff" opacity=".9"/></svg>`;
+const fishDock = document.createElement('aside');
+fishDock.id = 'fish-dialogue';
+fishDock.className = 'fa-dock';
+fishDock.setAttribute('aria-hidden', 'true');
+fishDock.innerHTML = `
+<div class="fa-dock-head">
+  <div class="fa-dock-title">
+    <span class="fa-dock-logo"><svg viewBox="0 0 64 64" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M6 33c7-11 18-17 30-17 8 0 13 3 17 8l9-8c1 6-1 12-6 16 2 8-2 15-9 19-6 4-14 5-22 3-8-1-15-5-18-10 6 2 11 1 15-2-7-2-13-5-16-9z"/><circle cx="41" cy="26" r="3.2" fill="#ffffff" opacity=".9"/></svg></span>
+    <div><b>Fish 对话音声</b><small id="fa-status">就绪</small></div>
+  </div>
+  <div class="fa-dock-actions">
+    <span class="fa-dock-version">v1.8.0</span>
+    <button class="fa-icon-btn" id="fa-dock-close" type="button" title="收起" aria-label="收起面板">✕</button>
+  </div>
+</div>
+<nav class="fa-tabs" role="tablist">
+  <button class="fa-tab active" data-fa-tab="play" type="button">合成</button>
+  <button class="fa-tab" data-fa-tab="voices" type="button">音色库</button>
+  <button class="fa-tab" data-fa-tab="presets" type="button">预设</button>
+  <button class="fa-tab" data-fa-tab="settings" type="button">连接</button>
+  <button class="fa-tab" data-fa-tab="more" type="button">更多</button>
+</nav>
+<div class="fa-dock-body">
+
+<section class="fa-pane active" data-fa-pane="play">
+  <div class="fa-card">
+    <label class="checkbox_label"><input id="fa-auto" type="checkbox"> 新回复自动配音</label>
+    <small class="fa-muted">按顺序生成对白并保存到本地，不自动播放。</small>
+    <div class="fa-row fa-row-tight">
+      <button id="fa-latest" type="button">生成最新回复语音</button>
+      <input id="fa-message" type="number" min="0" placeholder="聊天序号（留空=最新）" class="text_pole fa-inline-input">
+    </div>
+    <div class="fa-progress-wrap">
+      <div id="fa-progress-summary" role="status">尚无合成任务</div>
+      <progress id="fa-progress-bar" max="1" value="0"></progress>
+      <div class="fa-row"><button id="fa-cancel-generation" type="button">取消合成队列</button></div>
+      <div id="fa-progress-list"></div>
+    </div>
+  </div>
+  <div class="fa-card">
+    <h3>快速设置</h3>
+    <label>默认音色 ID
+      <div class="fa-row fa-row-tight">
+        <input id="fa-default" class="text_pole" style="flex:1">
+        <button id="fa-preview-default" type="button">试听</button>
+      </div>
+    </label>
+    <label>音色库搜索
+      <input id="fa-voice-search" class="text_pole" placeholder="按名称 / 小类 / 描述筛选">
+    </label>
+    <div id="fa-quick-voices" class="fa-quick-voices"></div>
+  </div>
+</section>
+
+<section class="fa-pane" data-fa-pane="voices">
+  <div class="fa-card">
+    <h3>快速保存音色</h3>
+    <small class="fa-muted">粘贴音色 ID 或 fish.audio 分享链接，自动查询名称与描述并加入音色库。</small>
+    <div class="fa-row fa-row-tight">
+      <input id="fa-voice-id-quick" class="text_pole" style="flex:1" placeholder="音色 ID / 分享链接">
+      <button id="fa-voice-id-save" type="button">保存</button>
+    </div>
+    <div class="fa-row fa-row-tight">
+      <button id="fa-library-add" type="button">＋ 手动添加</button>
+      <button id="fa-library-export" type="button">导出</button>
+      <button id="fa-library-import" type="button">导入</button>
+      <input id="fa-library-import-file" type="file" accept="application/json,.json" hidden>
+    </div>
+    <details class="fa-details"><summary>批量粘贴（主类标题行可选，如 中文 / 日语 / 英语）</summary>
+      <textarea id="fa-library-batch" class="text_pole" rows="4" placeholder="中文&#10;61a1b3eee6cb41c78a0b1bb9c4500ce4 名字"></textarea>
+      <button id="fa-library-batch-apply" type="button">解析并加入</button>
+    </details>
+    <div id="fa-library-rows" class="fa-lib-list"></div>
+  </div>
+  <div class="fa-card">
+    <h3>试听设置</h3>
+    <label>试听模式
+      <select id="fa-voice-preview-mode"><option value="greeting">主类语言问候</option><option value="onomatopoeia">拟声词</option></select>
+    </label>
+    <details class="fa-details"><summary>试听文字</summary>
+      <label>中文 <input id="fa-preview-text-zh" class="text_pole"></label>
+      <label>日语 <input id="fa-preview-text-ja" class="text_pole"></label>
+      <label>英语 <input id="fa-preview-text-en" class="text_pole"></label>
+      <label>拟声词 <input id="fa-preview-text-ono" class="text_pole"></label>
+    </details>
+  </div>
+</section>
+
+<section class="fa-pane" data-fa-pane="presets">
+  <div class="fa-card">
+    <h3>音声预设</h3>
+    <label>预设名称 <input id="fa-preset-name" class="text_pole" placeholder="例如：日常角色包"></label>
+    <label>选择预设 <select id="fa-preset-select"><option value="">选择预设…</option></select></label>
+    <div class="fa-row fa-row-tight">
+      <button id="fa-preset-apply" type="button">应用</button>
+      <button id="fa-preset-save" type="button">保存为预设</button>
+      <button id="fa-preset-rename" type="button">重命名</button>
+      <button id="fa-preset-delete" type="button">删除</button>
+    </div>
+    <div class="fa-row fa-row-tight">
+      <button id="fa-preset-export" type="button">导出预设</button>
+      <button id="fa-preset-import" type="button">导入预设</button>
+      <input id="fa-preset-import-file" type="file" accept="application/json,.json" hidden>
+    </div>
+    <small class="fa-muted">预设只含默认音色与角色绑定；连接、语言与屏蔽名单不随预设变化。</small>
+  </div>
+  <div class="fa-card">
+    <h3>角色音色</h3>
+    <label class="checkbox_label"><input id="fa-auto-voice" type="checkbox"> 自动为未绑定角色匹配音色</label>
+    <label class="checkbox_label"><input id="fa-block-enabled" type="checkbox"> 启用角色屏蔽</label>
+    <label>屏蔽角色（每行一个）<textarea id="fa-block-names" class="text_pole" rows="2"></textarea></label>
+    <div id="fa-voices"></div>
+    <div class="fa-row fa-row-tight">
+      <button id="fa-add" type="button">＋ 添加角色</button>
+      <button id="fa-save-voices" type="button">保存绑定</button>
+      <button id="fa-reload-voices" type="button">重新加载</button>
+    </div>
+  </div>
+</section>
+
+<section class="fa-pane" data-fa-pane="settings">
+  <div class="fa-card">
+    <h3>连接设置</h3>
+    <label>Base URL <input id="fa-base" class="text_pole" placeholder="http://127.0.0.1:8765"></label>
+    <label>API Key <input id="fa-key" class="text_pole" type="password" autocomplete="off"></label>
+    <button id="fa-key-save" type="button">保存 API KEY</button>
+    <small class="fa-muted">保存到账户设置；留空保存可清除。</small>
+    <label>语音引擎
+      <div class="fa-row fa-row-tight">
+        <select id="fa-model" class="text_pole" style="flex:1"></select>
+        <button id="fa-model-refresh" type="button">刷新</button>
+      </div>
+      <small class="fa-muted" id="fa-model-hint">模型列表来自服务端 /v1/models</small>
+    </label>
+    <label class="checkbox_label"><input id="fa-direct-fetch" type="checkbox"> 前端直连 / 本地代理</label>
+    <small class="fa-muted">原生酒馆依赖 enableCorsProxy；本地 fish2api 或 TauriTavern 请勾选直连。</small>
+  </div>
+  <div class="fa-card">
+    <h3>世界书</h3>
+    <label>专用世界书名称 <input id="fa-book" class="text_pole"></label>
+    <label>输出语言
+      <select id="fa-language">
+        <option value="orig">原文（关闭配音世界书）</option>
+        <option value="zh">中文</option>
+        <option value="en">英语</option>
+        <option value="ja">日语</option>
+      </select>
+    </label>
+    <div class="fa-row fa-row-tight">
+      <button id="fa-apply-language" type="button">应用语言</button>
+      <button id="fa-install-book" type="button">安装 / 挂载</button>
+      <button id="fa-upgrade-book" type="button">升级世界书</button>
+      <button id="fa-add-regex" type="button">添加正则</button>
+    </div>
+    <label class="checkbox_label"><input id="fa-fallback" type="checkbox"> 无标记时兼容普通双引号</label>
+  </div>
+</section>
+
+<section class="fa-pane" data-fa-pane="more">
+  <div class="fa-card">
+    <h3>已保存语音</h3>
+    <label>最大保留数量（1–10000）<input id="fa-limit" type="number" min="1" max="10000" value="200" class="text_pole"></label>
+    <div class="fa-row fa-row-tight">
+      <button id="fa-limit-save" type="button">保存数量并清理</button>
+      <button id="fa-library-refresh" type="button">刷新列表</button>
+    </div>
+    <small class="fa-muted" id="fa-library-path">保存在当前浏览器中；清除网站数据会删除音频。</small>
+    <div id="fa-library-list"></div>
+  </div>
+  <div class="fa-card">
+    <h3>日志</h3>
+    <div class="fa-row fa-row-tight">
+      <button id="fa-log-export" type="button">导出日志</button>
+      <button id="fa-log-clear" type="button">清空日志</button>
+    </div>
+    <pre id="fa-logs"></pre>
+  </div>
+</section>
+
+</div>
+<footer class="fa-dock-foot"><span id="fa-dock-foot-note">Fish 对话音声 · 本地保存音频</span></footer>
+`;
+document.body.append(fishFab, fishDock);
+for (const button of fishDock.querySelectorAll('button')) button.classList.add('menu_button');
+const faRoot = document.getElementById('fish-dialogue');
+function fishSetOpen(open) {
+    fishDock.classList.toggle('open', open);
+    fishDock.setAttribute('aria-hidden', open ? 'false' : 'true');
+    fishFab.classList.toggle('hidden-fab', open);
+    if (open) fishDock.querySelector('.fa-dock-body').scrollTop = fishDock.querySelector('.fa-dock-body').scrollTop;
+}
+fishFab.addEventListener('click', () => fishSetOpen(!fishDock.classList.contains('open')));
+fishDock.querySelector('#fa-dock-close').addEventListener('click', () => fishSetOpen(false));
+fishDock.querySelectorAll('.fa-tab').forEach(tab => tab.addEventListener('click', () => {
+    fishDock.querySelectorAll('.fa-tab').forEach(t => t.classList.toggle('active', t === tab));
+    fishDock.querySelectorAll('.fa-pane').forEach(p => p.classList.toggle('active', p.dataset.faPane === tab.dataset.faTab));
+    fishDock.querySelector('.fa-dock-body').scrollTop = 0;
+}));
+
+const $ = id => id === 'audio' ? audio : faRoot.querySelector('#fa-' + id);
 function save() { ctx().saveSettingsDebounced(); }
 function log(level, text) {
     let safe = String(text);
@@ -636,6 +772,7 @@ function renderLibrary() {
     $('library-rows').replaceChildren();
     for (const entry of sortVoiceLibrary(settings.voiceLibrary || [])) addLibraryRow(entry);
     refreshVoicePickers();
+    try { renderQuickVoices(); } catch (e) {}
 }
 function parseVoiceLibraryText(text) {
     const lines = String(text || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
@@ -746,6 +883,19 @@ for (const [key, id] of [['zh', 'preview-text-zh'], ['ja', 'preview-text-ja'], [
     $(id).addEventListener('input', () => { settings.voicePreviewTexts[key] = $(id).value; save(); });
 }
 click('library-add', () => addLibraryRow());
+// ---- 左侧悬浮面板：快速音色列表 + 搜索 ----
+function renderQuickVoices() {
+    const host = $('quick-voices'); if (!host) return;
+    const q = ($('voice-search')?.value || '').trim().toLowerCase();
+    const list = (settings.voiceLibrary || []).filter(e => !q || e.name.toLowerCase().includes(q) || (e.sub || '').toLowerCase().includes(q) || (e.desc || '').toLowerCase().includes(q) || e.id.toLowerCase().includes(q));
+    if (!list.length) { host.innerHTML = '<div class="fa-muted" style="padding:6px 2px">' + (q ? '没有匹配的音色' : '音色库为空，去「音色库」页添加') + '</div>'; return; }
+    host.innerHTML = list.map(e => '<div class="fa-quick-voice' + (settings.defaultVoice === e.id ? ' active' : '') + '" data-id="' + e.id + '" data-name="' + (e.name || '').replace(/"/g, '&quot;') + '"><span class="qv-name">' + (e.name || e.id.slice(0, 8)) + '</span><span class="qv-id">' + (e.sub ? e.sub + ' · ' : '') + e.id.slice(0, 8) + '</span></div>').join('');
+    host.querySelectorAll('.fa-quick-voice').forEach(el => el.addEventListener('click', () => {
+        settings.defaultVoice = el.dataset.id; save(); $('default').value = el.dataset.id; voiceWarned.clear(); refreshVoicePickers(); renderQuickVoices();
+        log('INFO', `默认音色切换为：${el.dataset.name || el.dataset.id.slice(0, 8)}`);
+    }));
+}
+$('voice-search')?.addEventListener('input', renderQuickVoices);
 click('library-batch-apply', async () => {
     const result = parseVoiceLibraryText($('library-batch').value);
     if (result.invalid.length) log('WARN', `音色库批量解析：${result.invalid.length} 行无法识别或缺少主类标题（${result.invalid.slice(0, 3).join('；')}${result.invalid.length > 3 ? ' 等' : ''}）`);
