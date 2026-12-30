@@ -1,4 +1,4 @@
-export function ttsRequest(input, apiKey) {
+﻿export function ttsRequest(input, apiKey) {
     const rawBase = (input.baseUrl || 'https://api.fish.audio').trim();
     const base=new URL(rawBase);
     if(!['http:','https:'].includes(base.protocol) || base.username || base.password || base.search || base.hash) throw Error('Base URL 必须为不含账号、查询参数的 HTTP/HTTPS 地址');
@@ -11,11 +11,18 @@ export function ttsRequest(input, apiKey) {
     if(!input.text?.trim() || Array.from(input.text).length>2000) throw Error('语音文本须为 1–2000 字符');
     const model=input.model?.trim() || 's2.1-pro-free';
     if(/[\r\n]/.test(model)) throw Error('模型名称无效');
-    if(base.hostname==='api.fish.audio' && !['s2.1-pro-free','s2.1-pro','s2-pro','s1','drama-3-preview'].includes(model)) throw Error('未知官方模型，请确认模型名称');
-    const ttsEndpoint = new URL('v1/tts',base).href;
+    const official = base.hostname === 'api.fish.audio';
+    if(official && !['s2.1-pro-free','s2.1-pro','s2-pro','s1','drama-3-preview','drama-3','s3-pro','s3-pro-free'].includes(model)) throw Error('未知官方模型，请确认模型名称');
+    const ttsEndpoint = new URL(official ? 'v1/tts' : 'v1/audio/speech', base).href;
     const url = input.directFetch !== false ? ttsEndpoint : ('/proxy/' + ttsEndpoint);
+    const headers = official
+        ? {Authorization:'Bearer '+apiKey.trim(), model, 'Content-Type':'application/json'}
+        : {Authorization:'Bearer '+apiKey.trim(), 'Content-Type':'application/json'};
+    const body = official
+        ? {text:input.text, reference_id:input.voice.trim(), format:'mp3', latency:'normal'}
+        : {model, input:input.text, voice:input.voice.trim(), response_format:'mp3'};
     return {url,baseUrl:base.href,model,
-        options:{method:'POST',headers:{Authorization:'Bearer '+apiKey.trim(),model,'Content-Type':'application/json'},body:JSON.stringify({text:input.text,reference_id:input.voice.trim(),format:'mp3',latency:'normal'})}};
+        options:{method:'POST',headers,body:JSON.stringify(body)}};
 }
 export async function audioKey(input) {
     const data=JSON.stringify([input.baseUrl,input.model,input.voice,input.language,input.speaker,input.text,input.link || null]);
