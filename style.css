@@ -1,4 +1,4 @@
-﻿/* Fish 对话音声 — floating dock UI (v1.8) */
+/* Fish 对话音声 — floating dock UI (v1.8) */
 #fish-dialogue-fab{
   position:fixed; left:18px; bottom:18px; z-index:2147483000;
   width:52px; height:52px; border-radius:50%; padding:0; margin:0;

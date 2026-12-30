@@ -1,4 +1,4 @@
-﻿export function ttsRequest(input, apiKey) {
+export function ttsRequest(input, apiKey) {
     const rawBase = (input.baseUrl || 'https://api.fish.audio').trim();
     const base=new URL(rawBase);
     if(!['http:','https:'].includes(base.protocol) || base.username || base.password || base.search || base.hash) throw Error('Base URL 必须为不含账号、查询参数的 HTTP/HTTPS 地址');
