@@ -725,6 +725,16 @@ async function quickSaveVoiceId() {
     $('voice-id-quick').placeholder = '已保存并设为默认，可继续粘贴下一个音色 ID';
 }
 click('voice-id-save', () => quickSaveVoiceId());
+// 启动时刷新音色库里占位名称（音色 xxxxxxxx）为真实标题
+(async () => {
+    let changed = false;
+    for (const entry of settings.voiceLibrary || []) {
+        if (!/^音色 [0-9a-f]{8}$/i.test(entry.name)) continue;
+        const info = await fetchVoiceInfo(entry.id);
+        if (info && info.title) { entry.name = info.title; if (!entry.desc) entry.desc = (info.desc || '').slice(0, 200); changed = true; }
+    }
+    if (changed) { settings.voiceLibrary = sortVoiceLibrary(settings.voiceLibrary); save(); renderLibrary(); refreshVoicePickers(); }
+})();
 $('voice-id-quick').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); quickSaveVoiceId(); } });
 $('voice-preview-mode').value = settings.voicePreviewMode;
 $('voice-preview-mode').addEventListener('change', () => {
