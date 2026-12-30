@@ -1,4 +1,4 @@
-﻿/* Fish 对话音声 — floating dock UI (v1.8) */
+/* Fish 对话音声 — floating dock UI (v1.8) */
 #fish-dialogue-fab{
   position:fixed; left:14px; bottom:14px; z-index:2147483000;
   width:42px; height:42px; border-radius:50%; padding:0; margin:0; touch-action:none; cursor:grab;
@@ -155,3 +155,6 @@
 .fa-toast[data-kind="error"]{border-color:rgba(239,68,68,.55); background:rgba(40,20,20,.95); color:#fecaca}
 #fish-dialogue-fab.has-error{box-shadow:0 0 0 3px rgba(239,68,68,.7), 0 8px 26px rgba(0,0,0,.32)}
 #fa-ai-result{min-height:0; margin-top:2px; line-height:1.45; word-break:break-word}
+
+.fa-lib-personality{width:150px; min-width:120px; flex:1 1 150px}
+#fa-llm-status{min-height:14px; line-height:1.45; word-break:break-word}

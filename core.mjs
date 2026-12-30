@@ -3,7 +3,9 @@ export const DEFAULTS = Object.freeze({
     defaultVoice: '', voices: {}, voicePresets: {}, currentVoicePreset: '',
     voiceLibrary: [], voicePreviewMode: 'greeting',
     voicePreviewTexts: { zh: '你好，很高兴认识你。', ja: 'こんにちは、よろしくお願いします。', en: 'Hello, nice to meet you.', onomatopoeia: '啊…嗯…哈哈哈…' },
-    auto: false, autoVoice: false, fallback: false, blockEnabled: false, blockedNames: '', directFetch: true
+    auto: false, autoVoice: false, aiAuto: false, fallback: false, blockEnabled: false, blockedNames: '', directFetch: true,
+    llm: { url: '', key: '', model: '', temperature: 0.7, timeoutSec: 60, stream: false, excludeParams: '', systemPrefix: '' },
+    aiPersonality: {}
 });
 export const ENGINES = ['s2.1-pro-free', 's2.1-pro', 's2-pro', 's1', 'drama-3-preview'];
 
@@ -180,7 +182,7 @@ export function autoTextTokens(text) {
 export function autoMatchScore(profile, entry, language = 'zh') {
     const roleText = `${profile?.text || ''} ${profile?.name || ''}`;
     const roleTokens = autoTextTokens(roleText);
-    const entryText = [entry?.name, entry?.sub, entry?.desc, AUTO_VOICE_LABELS[entry?.category] || ''].filter(Boolean).join(' ');
+    const entryText = [entry?.name, entry?.sub, entry?.desc, entry?.personality, AUTO_VOICE_LABELS[entry?.category] || ''].filter(Boolean).join(' ');
     const entryTokens = autoTextTokens(entryText);
     let score = 0;
     for (const token of roleTokens) {
