@@ -43,3 +43,9 @@ enableCorsProxy: true
 本脚本为免费的酒馆玩家向工具，与 SillyTavern 及酒馆助手官方无关
 
 2026.10.2 TT版肘击
+
+
+## 标签说明（2026-12-30 更新）
+- 世界书已按 Fish 官方最新的标签文档重写『SOUND CONTROL (TAGS)』一节：方括号自由描述（中文也能写）、官方标准 cue 列表、每句最多 3 个标签、情绪/语气/停顿的位置规则，以及 S3 Pro / Drama 3 专属的成对标签（<whisper>…</whisper>、<emphasis>…</emphasis>、<soft>、<fast>、<slow>、<stress>、<forceful>）。
+- S2.1/S2 系列同样认方括号标签与中文自由描述，但不支持成对标签；S1 用圆括号旧语法且已弃用。
+- 更换音色/模型后建议先做一次同文本有标签 vs 无标签的 A/B 试听。
