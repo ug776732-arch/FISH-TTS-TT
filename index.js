@@ -44,7 +44,7 @@ root.innerHTML = `
 <label>Base URL（服务根地址，末尾 /v1 也可）<input id="fa-base" class="text_pole"></label>
 <label>API Key<input id="fa-key" class="text_pole" type="password" autocomplete="off"></label>
 <button id="fa-key-save">保存API KEY</button><small>保存到账户设置；留空保存可清除。账户设置备份可能包含此密钥。</small>
-<label>语音引擎<input id="fa-model" class="text_pole" type="text" placeholder="s2.1-pro-free"></label>
+<label>语音引擎<select id="fa-model" class="text_pole"><option value="s2.1-pro-free">s2.1-pro-free</option><option value="s2.1-pro">s2.1-pro</option><option value="s2-pro">s2-pro</option><option value="s1">s1</option><option value="drama-3-preview">drama-3-preview</option></select></label><div class="fa-row"><button id="fa-model-refresh" type="button">刷新模型列表</button><small id="fa-model-hint">模型列表来自服务端 /v1/models（失败时保留默认列表）</small></div>
 <label class="checkbox_label"><input id="fa-direct-fetch" type="checkbox"> 前端直连 / 本地代理（TauriTavern 勾选此项，绕过 CORS 代理）</label>
 <small>原生酒馆依赖 enableCorsProxy；TauriTavern 或配合本地反代（如 127.0.0.1）请勾选直连。</small>
 </details>
@@ -56,7 +56,7 @@ root.innerHTML = `
 <label class="checkbox_label"><input id="fa-fallback" type="checkbox"> 无标记时兼容普通双引号</label>
 </details>
 <details open><summary>角色音色</summary>
-<div class="fa-default-heading"><label for="fa-default">默认音色 ID</label><button id="fa-preview-default" type="button">试听默认音色</button></div><input id="fa-default" class="text_pole">
+<div class="fa-default-heading"><label for="fa-default">默认音色 ID</label><button id="fa-preview-default" type="button">试听默认音色</button></div><input id="fa-default" class="text_pole"><div class="fa-row" style="margin-top:6px"><input id="fa-voice-id-quick" class="text_pole" placeholder="输入或粘贴音色 ID / 分享链接，点右侧保存进音色库" style="flex:1"><button id="fa-voice-id-save" type="button">保存音色 ID</button></div>
 <label class="checkbox_label"><input id="fa-auto-voice" type="checkbox"> 自动为未绑定角色匹配音色</label><small>开启后，聊天中出现且尚未绑定音色的角色会自动从音色库按角色描述补配；已有绑定不会被覆盖。</small>
 <label class="checkbox_label"><input id="fa-block-enabled" type="checkbox"> 启用角色屏蔽</label>
 <label>屏蔽角色名字（每行一个）<textarea id="fa-block-names" class="text_pole" rows="2" placeholder="例如：屏蔽角色名字"></textarea></label>
@@ -422,6 +422,38 @@ bind('block-enabled', 'blockEnabled', true); bind('block-names', 'blockedNames')
 bind('auto-voice', 'autoVoice', true);
 if (typeof settings.model !== 'string' || !settings.model.trim()) { settings.model=DEFAULTS.model; save(); }
 bind('direct-fetch', 'directFetch', true); bind('base', 'baseUrl'); bind('model', 'model'); bind('book', 'book'); bind('default', 'defaultVoice');
+// ---- 模型下拉：从服务端 /v1/models 或本地 fish2api 获取可用模型 ----
+const BUILTIN_MODELS = ['s2.1-pro-free', 's2.1-pro', 's2-pro', 's1', 'drama-3-preview', 'drama-3', 's3-pro'];
+function setModelOptions(list, current) {
+    const sel = $('model');
+    const models = Array.from(new Set([...(list || []), ...BUILTIN_MODELS]));
+    if (current && !models.includes(current)) models.unshift(current);
+    sel.replaceChildren(...models.map(m => { const o = document.createElement('option'); o.value = m; o.textContent = m; return o; }));
+    sel.value = current || DEFAULTS.model;
+}
+function modelListUrl() {
+    const raw = (settings.baseUrl || 'https://api.fish.audio').trim().replace(/\/+$/, '');
+    return raw.replace(/\/v1$/, '') + '/v1/models';
+}
+async function refreshModelList(silent) {
+    setModelOptions([], settings.model);
+    try {
+        const key = (apiKey || settings.savedApiKey || '').trim();
+        const headers = key ? { Authorization: 'Bearer ' + key } : {};
+        const r = await fetch(modelListUrl(), { headers });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const data = await r.json();
+        const list = (data.data || data.models || []).map(x => (typeof x === 'string' ? x : (x.id || x.model || ''))).filter(Boolean);
+        if (!list.length) throw new Error('没有可用模型');
+        setModelOptions(list, settings.model);
+        if (!silent) { log('INFO', `模型列表已刷新：${list.length} 个`); $('model-hint').textContent = `模型列表已刷新：${list.length} 个`; }
+    } catch (e) {
+        if (!silent) { log('WARN', `获取模型列表失败（${e.message || e}），保留默认列表`); $('model-hint').textContent = '获取模型列表失败，已保留默认列表'; }
+    }
+}
+click('model-refresh', () => refreshModelList(false));
+$('base').addEventListener('change', () => { refreshModelList(true); });
+refreshModelList(true);
 const VOICE_CATEGORY_KEYS = Object.freeze(['zh', 'ja', 'en']);
 const VOICE_CATEGORY_LABELS = Object.freeze({ zh: '中文', ja: '日语', en: '英语' });
 const VOICE_CATEGORY_BY_LABEL = Object.freeze({ 中文: 'zh', 日语: 'ja', 英语: 'en' });
@@ -632,6 +664,36 @@ async function applyVoiceLibraryMerge(incoming, note = '') {
 }
 attachVoicePicker($('default'));
 renderLibrary();
+// ---- 音色 ID 快捷保存：输入 ID 或分享链接，写入音色库并可选设为默认 ----
+function extractVoiceId(raw) {
+    const s = String(raw || '').trim();
+    const m = s.match(/fish\.audio\/(?:m|model)\/([0-9a-fA-F]{32})/);
+    if (m) return m[1].toLowerCase();
+    if (/^[0-9a-fA-F]{32}$/.test(s)) return s.toLowerCase();
+    return '';
+}
+function quickSaveVoiceId() {
+    const input = $('voice-id-quick');
+    const id = extractVoiceId(input.value);
+    if (!id) { log('ERROR', '音色 ID 需要是 32 位十六进制，或 fish.audio 的分享链接'); return; }
+    const existing = (settings.voiceLibrary || []).find(e => e.id === id);
+    if (existing) {
+        log('INFO', `音色 ID 已在库中：${existing.name}`);
+        $('default').value = id; settings.defaultVoice = id; save(); voiceWarned.clear(); refreshVoicePickers();
+        input.value = '';
+        return;
+    }
+    const name = '音色 ' + id.slice(0, 8);
+    const entry = normalizeLibraryEntry({ id, name, category: 'zh', sub: '', desc: '' });
+    settings.voiceLibrary = sortVoiceLibrary([...(settings.voiceLibrary || []), entry]);
+    save(); renderLibrary();
+    $('default').value = id; settings.defaultVoice = id; save(); voiceWarned.clear(); refreshVoicePickers();
+    input.value = '';
+    log('INFO', `已保存音色 ID 并设为默认：${name}（可在音色库里改名/描述/分类）`);
+    $('voice-id-quick').placeholder = '已保存并设为默认，可继续粘贴下一个音色 ID';
+}
+click('voice-id-save', () => quickSaveVoiceId());
+$('voice-id-quick').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); quickSaveVoiceId(); } });
 $('voice-preview-mode').value = settings.voicePreviewMode;
 $('voice-preview-mode').addEventListener('change', () => {
     settings.voicePreviewMode = $('voice-preview-mode').value;
