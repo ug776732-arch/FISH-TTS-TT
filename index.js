@@ -1,4 +1,4 @@
-import { BrowserAudioStore, synthesizeBrowser } from './browser-audio.mjs';
+﻿import { BrowserAudioStore, synthesizeBrowser } from './browser-audio.mjs';
 import { DEFAULTS, extract, resolveVoice, normalizeSpeakerName, parseSpeakerAndForm, findVoiceKey, pickAutoVoice, selectLanguage, upgradeWorldbook, blocks, dialogueRecords, segmentFromBlock, isBlocked, buildCharacterFormWorldbookEntry } from './core.mjs';
 import { SpeechQueue } from './player.mjs';
 import { SynthesisQueue } from './synthesis.mjs';
@@ -230,8 +230,62 @@ function fishSetOpen(open) {
     fishFab.classList.toggle('hidden-fab', open);
     if (open) fishDock.querySelector('.fa-dock-body').scrollTop = fishDock.querySelector('.fa-dock-body').scrollTop;
 }
-fishFab.addEventListener('click', () => fishSetOpen(!fishDock.classList.contains('open')));
+// ---- 可拖动：悬浮球与面板，位置存 localStorage ----
+const FA_POS_KEY = 'fish_dialogue_ui_pos_v1';
+function faLoadPos() { try { return JSON.parse(localStorage.getItem(FA_POS_KEY) || '{}'); } catch (e) { return {}; } }
+function faSavePos(pos) { try { localStorage.setItem(FA_POS_KEY, JSON.stringify(pos)); } catch (e) {} }
+function faClamp(x, y, w, h) {
+    const maxX = Math.max(0, window.innerWidth - w), maxY = Math.max(0, window.innerHeight - h);
+    return [Math.min(Math.max(0, x), maxX), Math.min(Math.max(0, y), maxY)];
+}
+function faMakeDraggable(el, handle, onMove) {
+    let drag = null;
+    const stop = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', stop); window.removeEventListener('pointercancel', stop); };
+    const move = e => {
+        if (!drag) return;
+        drag.moved = true;
+        const r = el.getBoundingClientRect();
+        const [x, y] = faClamp(e.clientX - drag.dx, e.clientY - drag.dy, r.width, r.height);
+        el.style.left = x + 'px'; el.style.top = y + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto';
+    };
+    const up = e => {
+        if (!drag) return;
+        const moved = drag.moved; drag = null; stop();
+        if (moved) { onMove?.(parseFloat(el.style.left) || 0, parseFloat(el.style.top) || 0); el.dataset.justDragged = '1'; setTimeout(() => delete el.dataset.justDragged, 50); }
+    };
+    handle.addEventListener('pointerdown', e => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        if (handle !== el && e.target.closest('button, input, select, textarea, a')) return;
+        const r = el.getBoundingClientRect();
+        drag = { dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', up);
+        e.preventDefault();
+    });
+    handle.addEventListener('click', e => { if (el.dataset.justDragged) { e.stopPropagation(); e.preventDefault(); } }, true);
+}
+function faApplySavedPositions() {
+    const pos = faLoadPos();
+    if (pos.fab) {
+        const [x, y] = faClamp(pos.fab[0], pos.fab[1], fishFab.offsetWidth || 44, fishFab.offsetHeight || 44);
+        fishFab.style.left = x + 'px'; fishFab.style.top = y + 'px'; fishFab.style.right = 'auto'; fishFab.style.bottom = 'auto';
+    }
+    if (pos.dock) {
+        const r = fishDock.getBoundingClientRect();
+        const [x, y] = faClamp(pos.dock[0], pos.dock[1], r.width || 360, r.height || 520);
+        fishDock.style.left = x + 'px'; fishDock.style.top = y + 'px'; fishDock.style.right = 'auto'; fishDock.style.bottom = 'auto';
+    }
+}
+faMakeDraggable(fishFab, fishFab, (x, y) => { const p = faLoadPos(); p.fab = [x, y]; faSavePos(p); });
+faMakeDraggable(fishDock, fishDock.querySelector('.fa-dock-head'), (x, y) => { const p = faLoadPos(); p.dock = [x, y]; faSavePos(p); });
+fishFab.addEventListener('click', (e) => {
+    if (fishFab.dataset.justDragged) return;
+    fishSetOpen(!fishDock.classList.contains('open'));
+});
 fishDock.querySelector('#fa-dock-close').addEventListener('click', () => fishSetOpen(false));
+window.addEventListener('resize', () => faApplySavedPositions());
+faApplySavedPositions();
 fishDock.querySelectorAll('.fa-tab').forEach(tab => tab.addEventListener('click', () => {
     fishDock.querySelectorAll('.fa-tab').forEach(t => t.classList.toggle('active', t === tab));
     fishDock.querySelectorAll('.fa-pane').forEach(p => p.classList.toggle('active', p.dataset.faPane === tab.dataset.faTab));

@@ -1,7 +1,7 @@
-/* Fish 对话音声 — floating dock UI (v1.8) */
+﻿/* Fish 对话音声 — floating dock UI (v1.8) */
 #fish-dialogue-fab{
-  position:fixed; left:18px; bottom:18px; z-index:2147483000;
-  width:52px; height:52px; border-radius:50%; padding:0; margin:0;
+  position:fixed; left:14px; bottom:14px; z-index:2147483000;
+  width:42px; height:42px; border-radius:50%; padding:0; margin:0; touch-action:none; cursor:grab;
   display:flex; align-items:center; justify-content:center;
   background:linear-gradient(135deg,#0ea5a4 0%,#0f766e 100%);
   color:#fff; border:1px solid rgba(255,255,255,.22);
@@ -9,14 +9,14 @@
   cursor:pointer; transition:transform .18s ease, box-shadow .18s ease;
   writing-mode:horizontal-tb!important;
 }
-#fish-dialogue-fab:hover{transform:translateY(-2px) scale(1.04); box-shadow:0 12px 32px rgba(0,0,0,.4), 0 0 0 8px rgba(14,165,164,.16)}
+#fish-dialogue-fab:hover{transform:translateY(-1px) scale(1.04); box-shadow:0 9px 24px rgba(0,0,0,.36), 0 0 0 6px rgba(14,165,164,.13)}
 #fish-dialogue-fab:active{transform:scale(.96)}
 #fish-dialogue-fab.hidden-fab{opacity:0; pointer-events:none; transform:scale(.8)}
 #fish-dialogue-fab svg{display:block}
 
 .fa-dock{
-  position:fixed; left:18px; bottom:82px; z-index:2147483001;
-  width:min(430px, calc(100vw - 36px)); max-height:min(78vh, 780px);
+  position:fixed; left:14px; bottom:64px; z-index:2147483001;
+  width:min(340px, calc(100vw - 24px)); max-height:min(70vh, 560px);
   display:flex; flex-direction:column; overflow:hidden;
   background:var(--SmartThemeBlurTintColor, rgba(24,26,30,.92));
   backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
@@ -24,7 +24,7 @@
   border:1px solid var(--SmartThemeBorderColor, rgba(255,255,255,.14));
   border-radius:16px;
   box-shadow:0 18px 48px rgba(0,0,0,.45), 0 2px 8px rgba(0,0,0,.25);
-  font-size:13px; line-height:1.5;
+  font-size:12px; line-height:1.45;
   transform:translateY(12px) scale(.98); opacity:0; pointer-events:none;
   transition:transform .2s ease, opacity .2s ease;
   box-sizing:border-box;
@@ -32,10 +32,10 @@
 .fa-dock.open{transform:translateY(0) scale(1); opacity:1; pointer-events:auto}
 .fa-dock *, .fa-dock *::before, .fa-dock *::after{box-sizing:border-box}
 
-.fa-dock-head{display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px 10px; border-bottom:1px solid rgba(255,255,255,.08)}
+.fa-dock-head{display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 11px 8px; border-bottom:1px solid rgba(255,255,255,.08); cursor:move; user-select:none; touch-action:none}
 .fa-dock-title{display:flex; align-items:center; gap:10px; min-width:0}
-.fa-dock-logo{width:36px; height:36px; border-radius:10px; display:flex; align-items:center; justify-content:center; color:#fff; background:linear-gradient(135deg,#0ea5a4,#0f766e); flex:0 0 auto}
-.fa-dock-title b{display:block; font-size:14px; letter-spacing:.2px}
+.fa-dock-logo{width:30px; height:30px; border-radius:8px; display:flex; align-items:center; justify-content:center; color:#fff; background:linear-gradient(135deg,#0ea5a4,#0f766e); flex:0 0 auto}
+.fa-dock-title b{display:block; font-size:13px; letter-spacing:.2px}
 .fa-dock-title small{display:block; font-size:11px; opacity:.65; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:200px}
 .fa-dock-actions{display:flex; align-items:center; gap:6px}
 .fa-dock-version{font-size:10px; opacity:.45}
@@ -43,15 +43,15 @@
 .fa-icon-btn:hover{background:rgba(255,255,255,.12)}
 
 .fa-tabs{display:flex; gap:2px; padding:8px 10px; border-bottom:1px solid rgba(255,255,255,.08); background:rgba(0,0,0,.14)}
-.fa-tab{flex:1; padding:6px 4px; font-size:12px; border-radius:8px; border:none; background:transparent; color:inherit; opacity:.62; cursor:pointer; white-space:nowrap}
+.fa-tab{flex:1; padding:5px 3px; font-size:11px; border-radius:8px; border:none; background:transparent; color:inherit; opacity:.62; cursor:pointer; white-space:nowrap}
 .fa-tab:hover{opacity:.9; background:rgba(255,255,255,.06)}
 .fa-tab.active{opacity:1; background:rgba(14,165,164,.22); color:#5eead4; font-weight:600}
 
-.fa-dock-body{overflow-y:auto; overscroll-behavior:contain; padding:10px 10px 12px; display:flex; flex-direction:column; gap:8px}
+.fa-dock-body{overflow-y:auto; overscroll-behavior:contain; padding:8px 8px 10px; display:flex; flex-direction:column; gap:7px}
 .fa-pane{display:none; flex-direction:column; gap:8px}
 .fa-pane.active{display:flex}
 
-.fa-card{border:1px solid rgba(255,255,255,.09); background:rgba(255,255,255,.035); border-radius:12px; padding:10px 12px; display:flex; flex-direction:column; gap:6px}
+.fa-card{border:1px solid rgba(255,255,255,.09); background:rgba(255,255,255,.035); border-radius:10px; padding:8px 10px; display:flex; flex-direction:column; gap:6px}
 .fa-card h3{margin:0 0 2px; font-size:12.5px; letter-spacing:.3px; opacity:.9}
 .fa-muted{opacity:.55; font-size:11px}
 .fa-details summary{cursor:pointer; font-size:12px; opacity:.75; padding:2px 0}
